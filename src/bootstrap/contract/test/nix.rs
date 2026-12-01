@@ -244,7 +244,7 @@ async fn the_fleet_contract_enrolls_a_nixos_machine() {
         fs::write(at, text).unwrap();
     }
     let shared = path("modules/common/ssh/main/vm-sample.age");
-    let unmanaged = path("hosts/oracle-1/niks3/api-token.age");
+    let unmanaged = path("tests/fixtures/sample.age");
     let plain = path("hosts/vm-sample/flake.nix");
     let rules = contract
         .recipients(&[
