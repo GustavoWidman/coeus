@@ -124,12 +124,9 @@ fn plain_files_load() {
     assert_eq!(push.origin(), &origin());
 }
 
-/// `plaintext` encrypted to an ssh key, as agenix would
-fn seal(plaintext: &[u8], public: &str, format: Format) -> Vec<u8> {
-    let recipient: age::ssh::Recipient = public.parse().unwrap();
-    let encryptor =
-        age::Encryptor::with_recipients(std::iter::once(&recipient as &dyn age::Recipient))
-            .unwrap();
+/// `plaintext` encrypted to `recipient`, as agenix would
+fn seal(plaintext: &[u8], recipient: &dyn age::Recipient, format: Format) -> Vec<u8> {
+    let encryptor = age::Encryptor::with_recipients(std::iter::once(recipient)).unwrap();
     let mut file = Vec::new();
     let mut writer = encryptor
         .wrap_output(ArmoredWriter::wrap_output(&mut file, format).unwrap())
@@ -139,50 +136,81 @@ fn seal(plaintext: &[u8], public: &str, format: Format) -> Vec<u8> {
     file
 }
 
+/// a post-quantum age identity file, as `age-keygen -pq` writes it
+fn age_identity() -> (String, Box<dyn age::Recipient>) {
+    use age::secrecy::ExposeSecret;
+
+    let identity = age::pq::Identity::generate();
+    let file = format!(
+        "# created: 2026-12-01T10:00:00-03:00\n# public key: {}\n{}\n",
+        identity.to_public(),
+        identity.to_string().expose_secret()
+    );
+    (file, Box::new(identity.to_public()))
+}
+
+/// an OpenSSH private key, which agenix setups used before post-quantum
+/// keys
+#[allow(deprecated)]
+fn ssh_identity() -> (String, Box<dyn age::Recipient>) {
+    let (private, public) = ssh_ed25519("ci").unwrap();
+    let recipient: age::ssh::Recipient = public.parse().unwrap();
+    (private.to_string(), Box::new(recipient))
+}
+
 #[test]
 fn age_files_open_in_memory_with_the_identity() {
-    let dir = tempfile::tempdir().unwrap();
-    let receiver = Receiver::generate().unwrap();
-    let key = VapidKey::generate().unwrap();
-    let plain = settings(
-        dir.path(),
-        &key,
-        &[entry("iphone", &receiver, "https://web.push.apple.com/a")],
-    );
-    let (private, public) = ssh_ed25519("ci").unwrap();
-    let identity_file = dir.path().join("identity");
-    std::fs::write(&identity_file, private.as_bytes()).unwrap();
+    for (kind, make) in [
+        (
+            "age",
+            age_identity as fn() -> (String, Box<dyn age::Recipient>),
+        ),
+        ("ssh", ssh_identity),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let receiver = Receiver::generate().unwrap();
+        let key = VapidKey::generate().unwrap();
+        let plain = settings(
+            dir.path(),
+            &key,
+            &[entry("iphone", &receiver, "https://web.push.apple.com/a")],
+        );
+        let (private, recipient) = make();
+        let identity_file = dir.path().join("identity");
+        std::fs::write(&identity_file, private.as_bytes()).unwrap();
 
-    let sealed = |path: &PathBuf, format| {
-        let file = path.with_extension("age");
-        let plaintext = std::fs::read(path).unwrap();
-        std::fs::write(&file, seal(&plaintext, &public, format)).unwrap();
-        file
-    };
-    let settings = PushSettings {
-        vapid_key_file: sealed(&plain.vapid_key_file, Format::AsciiArmor),
-        subscriptions_file: sealed(&plain.subscriptions_file, Format::Binary),
-        identity_file: Some(identity_file),
-        ..plain.clone()
-    };
+        let sealed = |path: &PathBuf, format| {
+            let file = path.with_extension("age");
+            let plaintext = std::fs::read(path).unwrap();
+            std::fs::write(&file, seal(&plaintext, recipient.as_ref(), format)).unwrap();
+            file
+        };
+        let settings = PushSettings {
+            vapid_key_file: sealed(&plain.vapid_key_file, Format::AsciiArmor),
+            subscriptions_file: sealed(&plain.subscriptions_file, Format::Binary),
+            identity_file: Some(identity_file),
+            ..plain.clone()
+        };
 
-    let push = Push::load(&settings).unwrap();
-    assert_eq!(push.devices()[0].name, "iphone");
+        let push = Push::load(&settings).unwrap();
+        assert_eq!(push.devices()[0].name, "iphone", "{kind}");
 
-    let (other, _) = ssh_ed25519("other").unwrap();
-    std::fs::write(settings.identity_file.as_ref().unwrap(), other.as_bytes()).unwrap();
-    let error = Push::load(&settings).err().unwrap();
-    assert!(
-        format!("{error:#}").contains("failed to decrypt"),
-        "{error:#}"
-    );
+        let (other, _) = make();
+        std::fs::write(settings.identity_file.as_ref().unwrap(), other.as_bytes()).unwrap();
+        let error = Push::load(&settings).err().unwrap();
+        assert!(
+            format!("{error:#}").contains("failed to decrypt"),
+            "{kind}: {error:#}"
+        );
 
-    // an identity set for files that are not encrypted is a mistake, not a fallback
-    let mixed = PushSettings {
-        identity_file: settings.identity_file.clone(),
-        ..plain
-    };
-    assert!(Push::load(&mixed).is_err());
+        // an identity set for files that are not encrypted is a mistake, not
+        // a fallback
+        let mixed = PushSettings {
+            identity_file: settings.identity_file.clone(),
+            ..plain
+        };
+        assert!(Push::load(&mixed).is_err(), "{kind}");
+    }
 }
 
 #[test]

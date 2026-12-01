@@ -30,8 +30,26 @@ pub fn post_quantum_identity(private: &[u8]) -> Result<age::pq::Identity> {
         .map_err(|why| eyre!("not a post-quantum age identity: {why}"))
 }
 
+/// what opens a secret: an age identity file (post-quantum or X25519), or
 /// an unencrypted OpenSSH ed25519 or rsa private key
-pub fn ssh_identity(private: &[u8]) -> Result<age::ssh::Identity> {
+pub fn identity(private: &[u8]) -> Result<Box<dyn age::Identity + Send + Sync>> {
+    if private.starts_with(b"-----BEGIN OPENSSH PRIVATE KEY-----") {
+        return ssh_identity(private).map(|identity| Box::new(identity) as _);
+    }
+    let file = age::IdentityFile::from_buffer(private)
+        .map_err(|error| eyre!("not an age identity file: {error}"))?;
+    let mut identities = file
+        .into_identities()
+        .map_err(|error| eyre!("not an age identity file: {error}"))?;
+    match (identities.pop(), identities.is_empty()) {
+        (Some(identity), true) => Ok(identity),
+        (None, _) => Err(eyre!("the age identity file holds no key")),
+        (Some(_), false) => Err(eyre!("an age identity file with exactly one key is needed")),
+    }
+}
+
+/// an unencrypted OpenSSH ed25519 or rsa private key
+fn ssh_identity(private: &[u8]) -> Result<age::ssh::Identity> {
     let identity = age::ssh::Identity::from_buffer(private, None)
         .map_err(|error| eyre!("not an ssh private key: {error}"))?;
     match identity {

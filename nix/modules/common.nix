@@ -238,9 +238,9 @@ in
               type = types.nullOr types.str;
               default = null;
               description = ''
-                An ssh private key that opens both files in memory, for when
-                they are still age-encrypted. Leave it null where agenix has
-                already decrypted them.
+                An age identity file, or an ssh private key, that opens both
+                files in memory, for when they are still age-encrypted. Leave
+                it null where agenix has already decrypted them.
               '';
             };
           };
