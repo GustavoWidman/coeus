@@ -50,7 +50,7 @@ crossterm = { version = "0.29.0", features = ["event-stream"] }
 clap_complete = "4.6.11"
 clap_complete_nushell = "4.6.2"
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache"] }
-age = { version = "0.12.1", features = ["ssh", "armor"] }
+age = { git = "https://github.com/str4d/rage", rev = "577a882541492ba1d48ee25d88da8830c30ee2b2", features = ["ssh", "armor"] }
 base64 = "0.22.1"
 sha2 = "0.10.9"
 sha-crypt = { version = "0.6.0", features = ["getrandom"] }
