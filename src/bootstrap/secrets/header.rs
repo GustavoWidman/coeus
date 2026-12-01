@@ -2,18 +2,20 @@
 //!
 //! ```text
 //! age-encryption.org/v1
-//! -> ssh-ed25519 <tag> <share>      one stanza per recipient
+//! -> mlkem768x25519 <encapsulated key>  one stanza per recipient
 //! <body>
-//! -> X25519 <share>
-//! <body>
-//! -> 8d-grease …                    random stanzas age adds; not recipients
-//! -> piv-p256 …                     a plugin's recipient, which coeus can
-//!                                    neither name nor encrypt to
+//! -> 8d-grease …                         random stanzas age adds; not recipients
+//! -> ssh-ed25519 <tag> <share>           a classic recipient, which a quantum
+//! <body>                                 computer opens from its public key
+//! -> piv-p256 …                          a plugin's recipient, which coeus can
+//!                                         neither name nor encrypt to
 //! --- <mac>
 //! <payload>
 //! ```
 //!
-//! an armored file is the same behind `-----BEGIN AGE ENCRYPTED FILE-----`.
+//! a post-quantum stanza names nobody, on purpose: only how many there are
+//! can be compared with the recipients. an armored file is the same behind
+//! `-----BEGIN AGE ENCRYPTED FILE-----`.
 
 use std::{
     collections::BTreeSet,
@@ -25,7 +27,7 @@ use std::{
 use age::armor::ArmoredReader;
 use eyre::{WrapErr, bail, eyre};
 
-use crate::bootstrap::SshKey;
+use crate::bootstrap::Recipient;
 
 /// the first line of every age file
 const VERSION: &str = "age-encryption.org/v1";
@@ -43,11 +45,12 @@ pub struct Header {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stanza {
-    /// `ssh-ed25519` and `ssh-rsa` name their recipient by
-    /// [SshKey::age_tag]
-    Ssh { tag: String },
-    /// X25519 names nobody: only how many there are can be compared
-    X25519,
+    /// `mlkem768x25519`, a hybrid post-quantum recipient: the only kind
+    /// coeus encrypts to
+    PostQuantum,
+    /// `ssh-ed25519`, `ssh-rsa` or `X25519`: whoever runs Shor's algorithm
+    /// on the recipient's public key opens the file
+    Classic { kind: String },
     /// `<anything>-grease`, random stanzas age adds: not recipients
     Grease,
     /// a recipient coeus does not know, such as a plugin's or a passphrase:
@@ -58,12 +61,12 @@ pub enum Stanza {
 /// how a file stands against its recipients
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Verdict {
-    /// the ssh tags equal the recipients' as sets, and no X25519 stanza
-    /// is left over
+    /// one post-quantum stanza for each recipient, and no other
     Current,
     /// `missing` recipients must be added, `extra` stanzas dropped
     Stale { missing: usize, extra: usize },
-    /// not an age file coeus can read the header of
+    /// a file coeus cannot rekey: not an age file it can read the header
+    /// of, or one encrypted to a recipient it cannot keep or open
     Unreadable(String),
 }
 
@@ -88,50 +91,43 @@ impl Header {
         Ok(Self { stanzas, armored })
     }
 
-    /// against the recipients the contract gives. duplicates on either side
-    /// collapse, since `[ host ] ++ admins` may name a key twice. a file also
-    /// encrypted to a recipient coeus does not know is unreadable: it can be
-    /// neither judged current nor rewritten without that recipient
-    pub fn verdict(&self, recipients: &[SshKey]) -> Verdict {
-        if let Some(kind) = self.stanzas.iter().find_map(|stanza| match stanza {
-            Stanza::Unknown { kind } => Some(kind),
-            _ => None,
-        }) {
-            return Verdict::Unreadable(format!(
-                "it is also encrypted to a {kind} recipient, which coeus cannot keep"
-            ));
+    /// against the recipients the contract gives, by count, since a
+    /// post-quantum stanza names nobody. duplicates among the recipients
+    /// collapse, since `[ host ] ++ admins` may name a key twice. a file
+    /// also encrypted to a recipient coeus does not know, or to a classic
+    /// one, is unreadable: the first would be lost by a rekey, and an
+    /// admin's post-quantum identity cannot open the second
+    pub fn verdict(&self, recipients: &[Recipient]) -> Verdict {
+        for stanza in &self.stanzas {
+            match stanza {
+                Stanza::Unknown { kind } => {
+                    return Verdict::Unreadable(format!(
+                        "it is also encrypted to a {kind} recipient, which coeus cannot keep"
+                    ));
+                }
+                Stanza::Classic { kind } => {
+                    return Verdict::Unreadable(format!(
+                        "it is encrypted to {kind} recipients, which a quantum computer \
+                         opens: rekey it to post-quantum recipients first"
+                    ));
+                }
+                Stanza::PostQuantum | Stanza::Grease => {}
+            }
         }
-        let wanted: BTreeSet<String> = recipients.iter().map(SshKey::age_tag).collect();
-        let named = self.tags();
-        let x25519 = self
-            .stanzas
-            .iter()
-            .filter(|stanza| **stanza == Stanza::X25519)
-            .count();
-
-        let missing = wanted.difference(&named).count();
-        let extra = named.difference(&wanted).count() + x25519;
-        if missing == 0 && extra == 0 {
-            Verdict::Current
-        } else {
-            Verdict::Stale { missing, extra }
+        let wanted = recipients.iter().collect::<BTreeSet<_>>().len();
+        let held = self.post_quantum();
+        match (wanted.saturating_sub(held), held.saturating_sub(wanted)) {
+            (0, 0) => Verdict::Current,
+            (missing, extra) => Verdict::Stale { missing, extra },
         }
     }
 
-    /// whether `key` is among the recipients, to check an admin before any
-    /// sudo prompt
-    pub fn names(&self, key: &SshKey) -> bool {
-        self.tags().contains(&key.age_tag())
-    }
-
-    fn tags(&self) -> BTreeSet<String> {
+    /// how many post-quantum recipients the file has
+    pub fn post_quantum(&self) -> usize {
         self.stanzas
             .iter()
-            .filter_map(|stanza| match stanza {
-                Stanza::Ssh { tag } => Some(tag.clone()),
-                Stanza::X25519 | Stanza::Grease | Stanza::Unknown { .. } => None,
-            })
-            .collect()
+            .filter(|stanza| **stanza == Stanza::PostQuantum)
+            .count()
     }
 }
 
@@ -174,19 +170,15 @@ fn next_line<'a>(input: &mut impl BufRead, line: &'a mut Vec<u8>) -> eyre::Resul
 impl Stanza {
     /// `<type> <args…>`, what follows `-> `
     fn parse(args: &str) -> eyre::Result<Self> {
-        let mut args = args.split(' ');
-        Ok(match args.next() {
-            Some("ssh-ed25519" | "ssh-rsa") => {
-                let tag = args.next().filter(|tag| !tag.is_empty());
-                let tag = tag.ok_or_else(|| eyre!("an ssh stanza of the age header has no tag"))?;
-                Self::Ssh {
-                    tag: tag.to_owned(),
-                }
-            }
-            Some("X25519") => Self::X25519,
-            Some(kind) if kind.ends_with("-grease") => Self::Grease,
+        let kind = args.split(' ').next().unwrap_or_default();
+        Ok(match kind {
+            "mlkem768x25519" => Self::PostQuantum,
+            "ssh-ed25519" | "ssh-rsa" | "X25519" => Self::Classic {
+                kind: kind.to_owned(),
+            },
+            kind if kind.ends_with("-grease") => Self::Grease,
             kind => Self::Unknown {
-                kind: kind.unwrap_or_default().to_owned(),
+                kind: kind.to_owned(),
             },
         })
     }

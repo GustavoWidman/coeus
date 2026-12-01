@@ -129,7 +129,7 @@ fn blocked(state: &StateDir, at: Step, blocker: &Blocker) -> Vec<String> {
         }
         Blocker::Unreadable { files } => {
             let mut lines = vec![say::warn(format!(
-                "coeus cannot rekey {} without losing a recipient it does not know",
+                "coeus cannot rekey {}",
                 count(files.len(), "secret")
             ))];
             lines.extend(

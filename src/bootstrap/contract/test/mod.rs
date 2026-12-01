@@ -6,18 +6,21 @@ mod question;
 use serde_json::json;
 
 use super::{Answers, Input, RepoPath, wire};
-use crate::bootstrap::{SshKey, remote::test::nixos};
+use crate::bootstrap::{Recipient, SshKey, remote::test::nixos};
 
 const NOVA: &str =
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBqyOKVkbPDCemEVQJa2aQiocqctG5AenH2AeYZEHd/L";
+/// made with `age-keygen -pq | age-keygen -y`
+const NOVA_RECIPIENT: &str = "age1pq1cyq63jeztj6lsa6cvayw9af7e6azkvecr0vqvvcx89lsfvnn9ug2pw6yfwf7grepmrz0s4smpxyvchvudkqa30dlxdarpvgh02ye4c3ugpp2ypt7wfvp4kd6e34ya2tezxn0zjefcv0guy4kmpem5jnfp4y23sjfar9tvk2l406ulxlmhwzs9ts8zj78mmqgycar0qqh0y003y4ewzpphcm5s24upqjxetnfc9nsjdx9eu2nhr5t5p9sf28fet5fpwt4l4pj4s3848qepcv4vj0p7g049s3d7c6m2n2evu58sw29kpts62s7dwktdphuvpwfhdvp79w6gfdkv3gql9drnpltgdsczqgc5y9nxwux9a9pq25edsgt3263mvpaxndrmw45vawr0spxyuk3qsy6lc7guye4xxruttfjq29srgnzfs65l0meck7nk9lnskdxrpjgwfnmrre9fmn88n9eqw0jkxfl4eyuwf0r03g3rp342vw47yz9mgjyn4ttgqrg3jwssjymzq2d68sq74ctjyspyek83s7ehc9pfj3ztfn3gr8jfwf26satjx9dkj94cq4ugxq2jzqc75pnelrzvaenljs5j3jl9ju5mgdh9wy2v9gsk4vnczjnpgzfxcf882s8vkm26lyxdxfz9dyfnjdqvuv7n5nm376uss4kxyk0ljer3ds8tgdhujkuh4mgyhkrx66kkjcdpcmqu5h5vd8qvn28g39yfk3ne6j8dmc34emknsh32ddj4vuy9ccf8neg97x9xvxzhs7krtyggcc4sh4e995my2tk3qza2p2gas6r0kl2q9rqsa3wafhdr0rx6wtt0q7r8v3ndgk4vapuu894fykpmcdtdsn0gztlc6xerczg88s35lh4y3dvfzvd4gc6qgglekuen9a4d4xhqhx6fwl2ra4vcmdrmdc232ddcwd8gadnp767qlmqesjcywyd2ts4xamxpekydyayjyapt26pfpu9xtx9kavgr0gvyewkkw57gcnr6pne8k4ee4kpmgjvx8rf3gvsepg0rcrezljsd34nh39cj65g8w9jwf2sf0evqvkkqus24yd5xf47yetfr3p8f2k4tdx6c3m0jadv3vqwd62r2f2gz529pfkj24j2t640zce2qaxgwklhxhlt9d67jeqla06gwwzkgahvnysff2avmvzycva6dwtnk4gfsx79lqk8yprckxnuhc2k04c60yk3pvs97qncxsf8hu4ywj7gxduefzv0hxaqv8sxpla8gm2vrzwlgdunwxc6zjc5gndktml3fdc55rzv4rq34gr3me8yfsf2cm20f2rxd3tt4kp23jm9dkufzuaa2kqszdrwv7qp5pszztsfztdtd2acg2p2ptfm70xeypymhytcmspch6tflds3d8m53rt3wg7n9q4agaresturjkqysjwj0226h3dq6zdv0zc69sp45xcdq4rlz2fcwk9q8acrz943yq6xvykeyuyedv4pgcqnv8nz94y8sm65kw5pf3e6rpvklwn2jmytzemj2g2xc6gsljmjhw9fsxau58qany27hz6etcvxwq8udmz7zpuq0dk53puehnt2m5x6ygkh9g3ldqckmeyc2k6hfy2ewmz9gn4fxcqaau9y5gcedh5t96vzzsm4u3fcdqgchyu8x5fxe5xqhv8057wvyygykpek9xwmth7wryel0jm32qqf7c98gqfyhchvs70tcvjsfewg8vjhxqcvpfazxtn9zer72peq7hkzywxhyjsyfvygjjds9crqc7jtuqjgck8a0djhvs0a5x483s2u8t69ytcekqm6hw509acu4xd3stukkmggtrscd78addktj3rr0yh24yjequlh289yvkxfrqxjykyygscr0snjn9z0zxmx0spw945hxghm6hx4wx9nqnzvxg8a33k4";
 
 #[test]
-fn the_input_is_name_host_key_facts_and_answers() {
+fn the_input_is_name_host_key_recipient_facts_and_answers() {
     let mut answers = Answers::default();
     answers.insert("type".into(), "server".into());
     let input = Input {
         name: "nova".parse().unwrap(),
         host_key: SshKey::parse(NOVA).unwrap(),
+        recipient: Recipient::parse(NOVA_RECIPIENT).unwrap(),
         facts: nixos(),
         answers,
     };
@@ -29,9 +32,10 @@ fn the_input_is_name_host_key_facts_and_answers() {
         .keys()
         .map(String::as_str)
         .collect();
-    assert_eq!(keys, ["answers", "facts", "hostKey", "name"]);
+    assert_eq!(keys, ["answers", "facts", "hostKey", "name", "recipient"]);
     assert_eq!(value["name"], "nova");
     assert_eq!(value["hostKey"], NOVA);
+    assert_eq!(value["recipient"], NOVA_RECIPIENT);
     assert_eq!(value["answers"], json!({ "type": "server" }));
     assert_eq!(value["facts"]["osVersion"], "26.05");
 }
@@ -139,14 +143,12 @@ fn an_enrollment_missing_a_part_or_with_an_extra_one_is_refused() {
 
 #[test]
 fn the_head_and_the_recipients_parse() {
-    let head: wire::Head = serde_json::from_value(
-        json!({ "version": 1, "identity": "/etc/ssh/ssh_host_ed25519_key" }),
-    )
-    .unwrap();
-    assert_eq!(head.version, 1);
+    let head: wire::Head =
+        serde_json::from_value(json!({ "version": 2, "identity": "/etc/age/host_key" })).unwrap();
+    assert_eq!(head.version, 2);
 
     let recipients: wire::Recipients = serde_json::from_value(json!({
-        "hosts/nova/password.age": [NOVA],
+        "hosts/nova/password.age": [NOVA_RECIPIENT],
         "hosts/oracle-1/niks3/api-token.age": null,
     }))
     .unwrap();

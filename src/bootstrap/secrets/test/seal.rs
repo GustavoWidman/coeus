@@ -2,9 +2,9 @@ use std::{collections::BTreeMap, fs, path::Path};
 
 use tempfile::tempdir;
 
-use super::{admin, keypair, seal};
+use super::{admin, keypair, seal, seal_classic};
 use crate::bootstrap::{
-    Blocker, SshKey,
+    Blocker, Recipient,
     contract::{RepoPath, Rules},
     secrets::{self, AdminIdentity, Header, Verdict},
 };
@@ -30,9 +30,11 @@ fn open(identity: &AdminIdentity, root: &Path, file: &str) -> Vec<u8> {
 /// gains `host`, which `admin` and `peer` already open everything for
 struct Fleet {
     root: tempfile::TempDir,
+    _keys: tempfile::TempDir,
     admin: AdminIdentity,
-    peer: SshKey,
-    host: SshKey,
+    peer: Recipient,
+    /// the new machine, whose identity shows what a rekey gave it
+    host: AdminIdentity,
     rules: Rules,
 }
 
@@ -40,24 +42,25 @@ async fn fleet() -> Fleet {
     let root = tempdir().unwrap();
     let keys = tempdir().unwrap();
     let admin = admin(keys.path(), "altar").await;
-    let (_, peer) = keypair("peer");
-    let (_, host) = keypair("host");
-    let me = admin.key().clone();
+    let host_identity = super::admin(keys.path(), "host").await;
+    let (_, peer) = keypair();
+    let host = host_identity.recipient().clone();
+    let me = admin.recipient().clone();
 
     put(
         root.path(),
         "shared/current.age",
-        &seal(b"current", &[&me, &peer], &[], false),
+        &seal(b"current", &[&me, &peer], false),
     );
     put(
         root.path(),
         "shared/binary.age",
-        &seal(b"binary", &[&me], &[], false),
+        &seal(b"binary", &[&me], false),
     );
     put(
         root.path(),
         "hosts/host/armored.age",
-        &seal(b"armored", &[&peer, &me], &[], true),
+        &seal(b"armored", &[&me], true),
     );
     put(root.path(), "other/unmanaged.age", b"anything");
 
@@ -78,9 +81,10 @@ async fn fleet() -> Fleet {
     ]);
     Fleet {
         root,
+        _keys: keys,
         admin,
         peer,
-        host,
+        host: host_identity,
         rules,
     }
 }
@@ -109,7 +113,7 @@ async fn the_plan_lists_what_disagrees_with_its_recipients() {
         verdicts["hosts/host/armored.age"],
         &Verdict::Stale {
             missing: 1,
-            extra: 1
+            extra: 0
         }
     );
 }
@@ -154,14 +158,13 @@ async fn apply_rekeys_the_stale_files_and_leaves_the_rest_alone() {
     let header = |file: &str| Header::read(&root.join(file)).unwrap();
     assert!(header("hosts/host/armored.age").armored);
     assert!(!header("shared/binary.age").armored);
-    assert!(header("shared/binary.age").names(&fleet.host));
-    assert!(!header("hosts/host/armored.age").names(&fleet.peer));
+    assert_eq!(header("shared/binary.age").post_quantum(), 2);
+    assert_eq!(header("hosts/host/armored.age").post_quantum(), 2);
 
-    assert_eq!(open(&fleet.admin, root, "shared/binary.age"), b"binary");
-    assert_eq!(
-        open(&fleet.admin, root, "hosts/host/armored.age"),
-        b"armored"
-    );
+    for identity in [&fleet.admin, &fleet.host] {
+        assert_eq!(open(identity, root, "shared/binary.age"), b"binary");
+        assert_eq!(open(identity, root, "hosts/host/armored.age"), b"armored");
+    }
 
     // nothing is left beside the secrets
     let names: Vec<_> = fs::read_dir(root.join("shared"))
@@ -172,48 +175,27 @@ async fn apply_rekeys_the_stale_files_and_leaves_the_rest_alone() {
 }
 
 #[tokio::test]
-async fn the_new_host_opens_what_was_rekeyed_for_it() {
-    let fleet = fleet().await;
-    let keys = tempdir().unwrap();
-    let host = admin(keys.path(), "host").await;
-    let mut rules = fleet.rules.clone();
-    rules.insert(
-        path("shared/binary.age"),
-        Some(vec![fleet.admin.key().clone(), host.key().clone()]),
-    );
-
-    secrets::plan(fleet.root.path(), &rules)
-        .unwrap()
-        .apply(&fleet.admin, |_, _, _| {})
-        .unwrap();
-    assert_eq!(
-        open(&host, fleet.root.path(), "shared/binary.age"),
-        b"binary"
-    );
-}
-
-#[tokio::test]
 async fn an_admin_absent_from_a_stale_file_is_refused_before_any_key_is_needed() {
     let fleet = fleet().await;
     let root = fleet.root.path();
-    let (_, outsider) = keypair("outsider");
+    let (_, outsider) = keypair();
     put(
         root,
         "shared/foreign.age",
-        &seal(b"foreign", &[&fleet.peer], &[], false),
+        &seal(b"foreign", &[&fleet.peer], false),
     );
     let mut rules = fleet.rules.clone();
     rules.insert(
         path("shared/foreign.age"),
-        Some(vec![fleet.peer.clone(), fleet.host.clone()]),
+        Some(vec![fleet.peer.clone(), fleet.host.recipient().clone()]),
     );
     let plan = secrets::plan(root, &rules).unwrap();
 
     assert_eq!(
-        plan.unopenable_by(fleet.admin.key()),
+        plan.unopenable_by(fleet.admin.recipient()),
         [path("shared/foreign.age")]
     );
-    let Err(Blocker::NotAdmin { files }) = plan.require_admin(fleet.admin.key()) else {
+    let Err(Blocker::NotAdmin { files }) = plan.require_admin(fleet.admin.recipient()) else {
         panic!("the admin check passed");
     };
     assert_eq!(files, [path("shared/foreign.age")]);
@@ -241,7 +223,7 @@ async fn a_missing_or_broken_file_is_unreadable_not_stale() {
     put(root, "shared/broken.age", b"not age\n");
     let mut rules = fleet.rules.clone();
     for file in ["shared/broken.age", "shared/missing.age"] {
-        rules.insert(path(file), Some(vec![fleet.host.clone()]));
+        rules.insert(path(file), Some(vec![fleet.host.recipient().clone()]));
     }
     let plan = secrets::plan(root, &rules).unwrap();
 
@@ -262,7 +244,10 @@ async fn a_missing_or_broken_file_is_unreadable_not_stale() {
 async fn create_encrypts_a_new_secret_and_never_overwrites() {
     let fleet = fleet().await;
     let root = fleet.root.path();
-    let recipients = [fleet.admin.key().clone(), fleet.host.clone()];
+    let recipients = [
+        fleet.admin.recipient().clone(),
+        fleet.host.recipient().clone(),
+    ];
 
     let file = root.join("hosts/host/new.age");
     secrets::create(&file, b"fresh", &recipients).unwrap();
@@ -274,4 +259,27 @@ async fn create_encrypts_a_new_secret_and_never_overwrites() {
     let existing = fs::read(root.join("shared/current.age")).unwrap();
     assert!(secrets::create(&root.join("shared/current.age"), b"other", &recipients).is_err());
     assert_eq!(fs::read(root.join("shared/current.age")).unwrap(), existing);
+}
+
+#[tokio::test]
+async fn a_file_still_on_classic_recipients_is_unreadable() {
+    let fleet = fleet().await;
+    let root = fleet.root.path();
+    put(root, "shared/classic.age", &seal_classic(b"old"));
+    let mut rules = fleet.rules.clone();
+    rules.insert(
+        path("shared/classic.age"),
+        Some(vec![fleet.admin.recipient().clone()]),
+    );
+    let plan = secrets::plan(root, &rules).unwrap();
+
+    let file = plan
+        .files
+        .iter()
+        .find(|file| file.path.as_str() == "shared/classic.age")
+        .unwrap();
+    let Verdict::Unreadable(why) = &file.verdict else {
+        panic!("{:?}", file.verdict);
+    };
+    assert!(why.contains("rekey it to post-quantum recipients"), "{why}");
 }

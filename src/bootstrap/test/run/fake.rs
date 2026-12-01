@@ -15,7 +15,7 @@ use tokio::sync::Notify;
 
 use crate::{
     bootstrap::{
-        Blocker, Bootstrap, SshKey,
+        Blocker, Bootstrap, NewIdentity, Recipient, SshKey,
         branch::{PullRequest, PullState, body},
         fleet::Reboot,
         remote::{Facts, NixState, Probed, Running, SessionKey, Ssh},
@@ -77,6 +77,9 @@ const STOCK: &str = "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-nixos-system-ni
 pub struct World {
     pub facts: Facts,
     pub host_key: SshKey,
+    /// its age identity, and where it was written; none until a run writes
+    /// one
+    pub identity: Option<(std::path::PathBuf, NewIdentity)>,
     pub nix: NixState,
     /// root's `authorized_keys` holds the session key
     pub authorized: bool,
@@ -107,6 +110,7 @@ impl World {
         Self {
             facts,
             host_key,
+            identity: None,
             nix: NixState::Installed {
                 version: "2.31.2".into(),
             },
@@ -184,6 +188,21 @@ impl Machine for FakeMachine {
             host_key: world.host_key.clone(),
             nix: world.nix.clone(),
         })
+    }
+
+    async fn recipient(&self, identity: &Path, _: &Bootstrap, _: &Console) -> Result<Recipient> {
+        self.kill.point().await;
+        if self.world().daemon {
+            bail!("the stock user is gone: ssh cannot reach the stock system");
+        }
+        if self.world().identity.is_none() {
+            let new = NewIdentity::generate();
+            self.kill.point().await;
+            self.world().identity = Some((identity.to_owned(), new));
+        }
+        let world = self.world();
+        let (_, held) = world.identity.as_ref().expect("written above");
+        Ok(held.recipient.clone())
     }
 
     async fn nix(&self, _: &Bootstrap, _: &Console) -> Result<NixReady> {

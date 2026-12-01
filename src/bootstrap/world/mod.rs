@@ -14,7 +14,7 @@ pub use gh::Gh;
 pub use live::Live;
 
 use super::{
-    Bootstrap,
+    Bootstrap, Recipient,
     branch::PullRequest,
     fleet::Reboot,
     remote::Probed,
@@ -34,6 +34,15 @@ pub(crate) trait Machine {
     /// the stock system as the probe found it, over ssh opened now when it
     /// was not
     async fn probed(&self, bootstrap: &Bootstrap, console: &Console) -> Result<Probed>;
+
+    /// its age recipient, from `<identity>.pub`, after writing a new
+    /// identity at `identity` when it has none
+    async fn recipient(
+        &self,
+        identity: &Path,
+        bootstrap: &Bootstrap,
+        console: &Console,
+    ) -> Result<Recipient>;
 
     /// Determinate Nix on a Mac, and the files nix-darwin would refuse to
     /// replace moved aside

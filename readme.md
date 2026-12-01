@@ -75,7 +75,7 @@ run from your checkout of the configuration repository on an admin machine (one 
 
 1. **reach**: ssh to the machine, show the host key it presents so you can compare it on its console, pin it, learn what the machine is, and put a per-machine session key in root's `authorized_keys`, so a run keeps root after the first switch removes the stock user
 2. **nix**: on a mac without it, install determinate nix, and move aside the `/etc` shell files nix-darwin would refuse to replace
-3. **enroll**: ask the repository's questions, write the machine's files and make its own secrets in a private clone (`~/.local/state/coeus/bootstrap/<host>/repo`, so your checkout is never touched), and commit them on `coeus/bootstrap/<host>`
+3. **enroll**: read the machine's age recipient where the contract keeps its identity, writing a new post-quantum identity there when it has none, ask the repository's questions, write the machine's files and make its own secrets in a private clone (`~/.local/state/coeus/bootstrap/<host>/repo`, so your checkout is never touched), and commit them on `coeus/bootstrap/<host>`
 4. **rekey**: move the branch onto the base branch's head and re-encrypt every secret whose recipients changed, reading the admin's identity once through `sudo`
 5. **push**: push the branch and open a draft pull request
 6. **switch**: ship the clone, and the inputs only the admin can reach, into the machine's store and switch it with the coeus its own configuration pins, as an ordinary job guarded like any deployment: a switch that fails or leaves the machine unreachable rolls itself back. when nixos refuses to switch live (a pre-switch check, such as a new dbus implementation), the run boots the system instead and reboots into it, as nixos asks. on a mac, nix-darwin's first activation writes where only full disk access may, which only a person at the mac can grant: the run opens system settings on its screen and waits for the grant
@@ -84,7 +84,7 @@ run from your checkout of the configuration repository on an admin machine (one 
 9. **review**: write what happened into the pull request and mark it ready
 10. **cleanup**: take the session key out again
 
-merging the pull request is what tells every other machine about the new one. stop it whenever you like: ctrl-c, a dropped connection, a dead laptop. a switch keeps going on the machine, and running `coeus bootstrap nova` again picks up from whatever it finds: it keeps no record of its progress, only how to reach the machine, your answers and what the machine was before its first switch. a second run of the same machine while one is going is refused, naming the first one's pid.
+merging the pull request is what tells every other machine about the new one. stop it whenever you like: ctrl-c, a dropped connection, a dead laptop. a switch keeps going on the machine, and running `coeus bootstrap nova` again picks up from whatever it finds: it keeps no record of its progress, only how to reach the machine, your answers, what the machine was before its first switch and its age recipient. a second run of the same machine while one is going is refused, naming the first one's pid.
 
 | option | |
 | ------ | - |
@@ -109,22 +109,25 @@ coeus knows no repository layout. what a new machine adds, what to ask about it 
 nix eval --json --file .coeus/bootstrap.nix --apply '<function>'
 ```
 
-so the file evaluates with no flake, no fetched input and no `--impure`. this is schema version 1.
+so the file evaluates with no flake, no fetched input and no `--impure`. this is schema version 2.
 
 ```nix
 {
-  version = 1;
-  identity = "/etc/ssh/ssh_host_ed25519_key"; # what an admin opens every secret with
+  version = 2;
+  identity = "/etc/age/host_key"; # where every machine keeps its age identity
   questions = input: [ question ];
   enroll = input: enrollment;
-  recipients = path: [ "ssh-ed25519 AAAA… comment" ] or null;
+  recipients = path: [ "age1pq1…" ] or null;
 }
 ```
 
-**the input** every function gets is `{ name, hostKey, facts, answers }`:
+every secret is encrypted to hybrid post-quantum age recipients (ML-KEM-768 + X25519, what `age-keygen -pq` makes) and to nothing else. an ssh or X25519 recipient opens to whoever runs Shor's algorithm on its public key, and a secret in a repository is kept, and copied, for years. `identity` is where every machine keeps its own identity, with its recipient beside it in `<identity>.pub`, readable by anyone: an admin opens every secret with its own, and a new machine without one gets one from the run, made on the admin and written there as root, the key readable by root alone. a key already there is never replaced. the machine's configuration keeps it from then on. version 1 encrypted to ssh host keys; coeus refuses it now, saying the contract needs updating.
+
+**the input** every function gets is `{ name, hostKey, recipient, facts, answers }`:
 
 - `name`: the machine's name in the fleet
 - `hostKey`: the pinned ed25519 host key, `"ssh-ed25519 AAAA…"`, with no comment
+- `recipient`: the machine's age recipient, `"age1pq1…"`, which its secrets are encrypted to
 - `answers`: question id to answer, every value a string (a choice's value, `"true"` or `"false"`, or the text). questions not answered yet are absent
 - `facts`, the machine as its stock system showed it:
 
@@ -175,7 +178,7 @@ paths are relative to the repository, normalized, and never under `.git`; a file
 
 a password or a text needs a terminal.
 
-**`recipients path`** returns the ssh keys that must open a `.age` file, comments allowed, or `null` for one the repository does not manage. coeus asks for every tracked secret in one evaluation, rekeys only those whose age header names other keys than these, and asks for a new machine's secrets after writing its files, so the rules may read the machine's own `host.pub`. agenix's `secrets.nix` can derive its rules from the same function, so the two never disagree.
+**`recipients path`** returns the age recipients that must open a `.age` file, or `null` for one the repository does not manage. coeus asks for every tracked secret in one evaluation and rekeys only those whose age header holds another number of recipients. a post-quantum stanza names nobody, on purpose, so the count is all a header can be compared on; a bootstrap only ever adds a machine, which the count always shows. a secret still encrypted to an ssh or X25519 recipient, or to one coeus does not know, stops the run instead: rekey it by hand. coeus asks for a new machine's secrets after writing its files, so the rules may read the machine's own recipient file. agenix's `secrets.nix` can derive its rules from the same function, so the two never disagree.
 
 **errors.** a contract that refuses (`throw "write hosts/nova/boot.nix by hand"`, a missing answer, a name it does not take) is shown in its own words, and the run stops at the step that asked. output with an attribute the schema does not name is refused, so a typo fails loudly. a repository without the file, or with another `version`, is refused saying whether coeus or the contract needs updating.
 

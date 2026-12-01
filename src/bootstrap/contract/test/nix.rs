@@ -6,7 +6,7 @@ use std::{
 };
 
 use crate::bootstrap::{
-    SshKey,
+    Recipient, SshKey,
     contract::{
         Answers, Contract, DEFAULT_PATH, Failure, Generator, Input, QuestionKind, RepoPath,
         nix_string,
@@ -49,6 +49,7 @@ fn input(sample: &str, answers: &[(&str, &str)]) -> Input {
     Input {
         name: value["name"].as_str().unwrap().parse().unwrap(),
         host_key: SshKey::parse(value["hostKey"].as_str().unwrap()).unwrap(),
+        recipient: Recipient::parse(value["recipient"].as_str().unwrap()).unwrap(),
         facts: serde_json::from_value::<Facts>(value["facts"].clone()).unwrap(),
         answers: given,
     }
@@ -63,7 +64,7 @@ async fn any_text_reaches_nix_as_it_is() {
     if !has_nix() {
         return;
     }
-    let repo = repo("{ version = 1; identity = \"/id\"; echo = x: x; }");
+    let repo = repo("{ version = 2; identity = \"/id\"; echo = x: x; }");
     let contract = open(repo.path()).await.unwrap();
 
     let text = "a \"quote\", a \\, ${builtins.abort \"no\"}, $${x}, $\r\n\ttab, ünï, end$";
@@ -81,8 +82,8 @@ async fn a_contract_that_throws_is_heard_in_its_own_words() {
     }
     let repo = repo(
         r#"{
-          version = 1;
-          identity = "/etc/ssh/ssh_host_ed25519_key";
+          version = 2;
+          identity = "/etc/age/host_key";
           questions = input: throw "coeus bootstrap: ${input.name} is not a name this fleet takes";
           enroll = input: abort "nothing to enroll";
           recipients = path: if path == "broken.age" then { }.missing else null;
@@ -126,9 +127,14 @@ async fn a_contract_of_another_version_or_none_is_refused() {
     if !has_nix() {
         return;
     }
-    let newer = repo("{ version = 2; identity = \"/id\"; }");
+    let newer = repo("{ version = 3; identity = \"/id\"; }");
     let error = open(newer.path()).await.err().unwrap();
     assert!(error.to_string().contains("update coeus"), "{error}");
+
+    // version 1 encrypted to ssh host keys
+    let older = repo("{ version = 1; identity = \"/etc/ssh/ssh_host_ed25519_key\"; }");
+    let error = open(older.path()).await.err().unwrap();
+    assert!(error.to_string().contains("update the contract"), "{error}");
 
     let none = tempfile::tempdir().unwrap();
     let error = open(none.path()).await.err().unwrap();
@@ -151,7 +157,7 @@ fn fleet() -> Option<tempfile::TempDir> {
         let host = host.unwrap().path();
         let to = copy.path().join("hosts").join(host.file_name().unwrap());
         fs::create_dir_all(&to).unwrap();
-        for file in ["flake.nix", "host.pub"] {
+        for file in ["flake.nix", "host.pub", "age.pub"] {
             if host.join(file).exists() {
                 fs::copy(host.join(file), to.join(file)).unwrap();
             }
@@ -164,10 +170,7 @@ fn fleet() -> Option<tempfile::TempDir> {
 async fn the_fleet_contract_enrolls_a_nixos_machine() {
     let Some(repo) = fleet() else { return };
     let contract = open(repo.path()).await.unwrap();
-    assert_eq!(
-        contract.identity(),
-        Path::new("/etc/ssh/ssh_host_ed25519_key")
-    );
+    assert_eq!(contract.identity(), Path::new("/etc/age/host_key"));
 
     let questions = contract.questions(&input(VM, &[])).await.unwrap();
     let ids: Vec<&str> = questions.iter().map(|q| q.id.as_str()).collect();
@@ -184,6 +187,7 @@ async fn the_fleet_contract_enrolls_a_nixos_machine() {
     assert_eq!(
         files,
         [
+            "hosts/vm-sample/age.pub",
             "hosts/vm-sample/boot.nix",
             "hosts/vm-sample/flake.nix",
             "hosts/vm-sample/hardware.nix",
@@ -193,6 +197,10 @@ async fn the_fleet_contract_enrolls_a_nixos_machine() {
     assert_eq!(
         enrollment.files[&path("hosts/vm-sample/host.pub")],
         format!("{}\n", vm.host_key)
+    );
+    assert_eq!(
+        enrollment.files[&path("hosts/vm-sample/age.pub")],
+        format!("{}\n", vm.recipient)
     );
     assert_eq!(
         Some(&enrollment.files[&path("hosts/vm-sample/hardware.nix")]),
@@ -250,9 +258,9 @@ async fn the_fleet_contract_enrolls_a_nixos_machine() {
 
     let own = rules[&own].as_ref().unwrap();
     let shared = rules[&shared].as_ref().unwrap();
-    assert_eq!(own[0], vm.host_key);
+    assert_eq!(own[0], vm.recipient);
     assert!(own.len() > 1, "the admins open it too");
-    assert!(shared.contains(&vm.host_key));
+    assert!(shared.contains(&vm.recipient));
     assert!(own.iter().all(|key| shared.contains(key)));
     assert_eq!(rules[&unmanaged], None);
     assert_eq!(rules[&plain], None);
@@ -271,7 +279,11 @@ async fn the_fleet_contract_enrolls_a_mac_without_a_password() {
     let files: Vec<&str> = enrollment.files.keys().map(RepoPath::as_str).collect();
     assert_eq!(
         files,
-        ["hosts/mac-sample/flake.nix", "hosts/mac-sample/host.pub"]
+        [
+            "hosts/mac-sample/age.pub",
+            "hosts/mac-sample/flake.nix",
+            "hosts/mac-sample/host.pub"
+        ]
     );
     assert!(enrollment.files[&path("hosts/mac-sample/flake.nix")].contains("admin = true;"));
     let secrets: Vec<&str> = enrollment.secrets.keys().map(RepoPath::as_str).collect();
@@ -292,6 +304,6 @@ async fn the_fleet_contract_enrolls_a_mac_without_a_password() {
         rules[&path("hosts/oracle-1/password.age")]
             .as_ref()
             .unwrap()
-            .contains(&mac.host_key)
+            .contains(&mac.recipient)
     );
 }

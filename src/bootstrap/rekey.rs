@@ -1,12 +1,12 @@
 //! the rekey step: the branch on its base's head, every secret encrypted to
 //! exactly its recipients, and the release the machine should run. found
-//! done when the branch is not behind and every header names its
-//! recipients.
+//! done when the branch is not behind and every header holds one
+//! post-quantum stanza for each of its recipients.
 
 use eyre::{Result, WrapErr, bail};
 
 use super::{
-    Blocker, Bootstrap, SshKey, Step,
+    Blocker, Bootstrap, Recipient, Step,
     branch::{Branch, Rebased},
     contract::{RepoPath, Rules},
     enroll::{Enrolled, count},
@@ -90,7 +90,7 @@ pub async fn rekey(
             !own.contains_key(*path)
                 && keys
                     .as_ref()
-                    .is_some_and(|keys| keys.contains(&enrolled.host_key))
+                    .is_some_and(|keys| keys.contains(&enrolled.recipient))
         })
         .map(|(path, _)| path.clone())
         .collect();
@@ -162,7 +162,7 @@ async fn settle(enrolled: &Enrolled) -> Result<Vec<RepoPath>> {
 /// what a rekey leaves, and nothing else does: the secret encrypted to
 /// exactly its recipients, where the head has it for others. an edit made
 /// with `agenix -e` keeps the recipients, and is the person's.
-async fn rekeyed(branch: &Branch, secret: &RepoPath, recipients: &[SshKey]) -> Result<bool> {
+async fn rekeyed(branch: &Branch, secret: &RepoPath, recipients: &[Recipient]) -> Result<bool> {
     let now = Header::read(&branch.path(secret)).map(|header| header.verdict(recipients));
     let Some(committed) = branch.committed("HEAD", secret).await? else {
         return Ok(false);

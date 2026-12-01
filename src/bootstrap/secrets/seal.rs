@@ -14,7 +14,7 @@ use tempfile::NamedTempFile;
 
 use super::{AdminIdentity, Header, Verdict};
 use crate::bootstrap::{
-    Blocker, SshKey,
+    Blocker, Recipient,
     contract::{RepoPath, Rules},
 };
 
@@ -30,7 +30,7 @@ pub struct Plan {
 #[derive(Clone, Debug)]
 pub struct Planned {
     pub path: RepoPath,
-    pub recipients: Vec<SshKey>,
+    pub recipients: Vec<Recipient>,
     pub header: Option<Header>,
     pub verdict: Verdict,
 }
@@ -73,15 +73,18 @@ impl Plan {
             .filter(|file| matches!(file.verdict, Verdict::Stale { .. }))
     }
 
-    /// the stale files whose header does not name `admin`, which it could
-    /// not decrypt: checked before any sudo prompt
-    pub fn unopenable_by(&self, admin: &SshKey) -> Vec<RepoPath> {
+    /// the stale files `admin` could not decrypt, checked before any sudo
+    /// prompt. a post-quantum stanza names nobody, so the contract says
+    /// instead: a file is the admin's when its recipients name the admin,
+    /// and a rekey only adds a machine, so its old recipients did too
+    pub fn unopenable_by(&self, admin: &Recipient) -> Vec<RepoPath> {
         self.stale()
             .filter(|file| {
-                !file
-                    .header
-                    .as_ref()
-                    .is_some_and(|header| header.names(admin))
+                !file.recipients.contains(admin)
+                    || !file
+                        .header
+                        .as_ref()
+                        .is_some_and(|header| header.post_quantum() > 0)
             })
             .map(|file| file.path.clone())
             .collect()
@@ -90,7 +93,7 @@ impl Plan {
     /// refuses, naming the files, when `admin` cannot open every stale one:
     /// this machine is not an admin of the fleet, and a sudo prompt would
     /// only lead to a failure later
-    pub fn require_admin(&self, admin: &SshKey) -> Result<(), Blocker> {
+    pub fn require_admin(&self, admin: &Recipient) -> Result<(), Blocker> {
         let files = self.unopenable_by(admin);
         if files.is_empty() {
             Ok(())
@@ -107,11 +110,11 @@ impl Plan {
         identity: &AdminIdentity,
         mut progress: impl FnMut(usize, usize, &RepoPath),
     ) -> eyre::Result<Vec<RepoPath>> {
-        let unopenable = self.unopenable_by(identity.key());
+        let unopenable = self.unopenable_by(identity.recipient());
         if !unopenable.is_empty() {
             bail!(
                 "{} cannot open {}",
-                identity.key().fingerprint(),
+                identity.recipient().short(),
                 list(&unopenable)
             );
         }
@@ -136,7 +139,7 @@ impl Plan {
 
 /// encrypts a new secret to `recipients` and puts it at `file`, binary. a
 /// file already there is never overwritten
-pub fn create(file: &Path, plaintext: &[u8], recipients: &[SshKey]) -> eyre::Result<()> {
+pub fn create(file: &Path, plaintext: &[u8], recipients: &[Recipient]) -> eyre::Result<()> {
     let ciphertext = encrypt(plaintext, recipients, false)?;
     let temporary = sibling(file, &ciphertext)?;
     temporary.persist_noclobber(file).map_err(|error| {
@@ -150,17 +153,13 @@ pub fn create(file: &Path, plaintext: &[u8], recipients: &[SshKey]) -> eyre::Res
 }
 
 /// `plaintext` encrypted to each of `recipients` once
-fn encrypt(plaintext: &[u8], recipients: &[SshKey], armored: bool) -> eyre::Result<Vec<u8>> {
-    let recipients = recipients
+fn encrypt(plaintext: &[u8], recipients: &[Recipient], armored: bool) -> eyre::Result<Vec<u8>> {
+    let recipients: Vec<age::pq::Recipient> = recipients
         .iter()
         .collect::<BTreeSet<_>>()
         .into_iter()
-        .map(|key| {
-            key.to_string()
-                .parse::<age::ssh::Recipient>()
-                .map_err(|error| eyre!("age cannot encrypt to {key}: {error:?}"))
-        })
-        .collect::<eyre::Result<Vec<_>>>()?;
+        .map(Recipient::age)
+        .collect();
     if recipients.is_empty() {
         bail!("a secret needs at least one recipient");
     }

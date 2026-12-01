@@ -1,5 +1,5 @@
 //! an ssh public key, the one representation of a host key: what ssh pins,
-//! what the probe reads, what enrollment writes and what age stanzas name
+//! what the probe reads and what enrollment writes
 
 use std::{fmt, str::FromStr};
 
@@ -21,7 +21,7 @@ pub struct SshKey {
     blob: Vec<u8>,
 }
 
-/// the key types age can encrypt to
+/// the ssh key types a host key may be
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum KeyKind {
     Ed25519,
@@ -82,12 +82,6 @@ impl SshKey {
     /// `SHA256:…`, as `ssh-keygen -l` prints it, to compare by eye
     pub fn fingerprint(&self) -> String {
         format!("SHA256:{}", STANDARD_NO_PAD.encode(self.digest()))
-    }
-
-    /// how an age `ssh-ed25519` or `ssh-rsa` stanza names its recipient: the
-    /// first four bytes of the blob's SHA-256, in unpadded base64
-    pub fn age_tag(&self) -> String {
-        STANDARD_NO_PAD.encode(&self.digest()[..4])
     }
 
     fn digest(&self) -> [u8; 32] {

@@ -16,22 +16,22 @@ use std::{
     task::{Context, Poll},
 };
 
-use ssh_key::{Algorithm, LineEnding, PrivateKey, rand_core::OsRng};
+use ssh_key::{Algorithm, PrivateKey, rand_core::OsRng};
 use tempfile::TempDir;
 
 use fake::{FakeForge, FakeMachine, Kill, Pulls, World};
 
 use crate::{
     bootstrap::{
-        Bootstrap, Finale, Options, SshKey, Step,
+        Bootstrap, Finale, NewIdentity, Options, Recipient, SshKey, Step,
         branch::Branch,
-        remote,
-        secrets::{self, Header},
+        remote, secrets,
         state::{Saved, StateDir},
     },
     cli::Console,
     common::model::Hostname,
     ui::checklist::{self, Checklist, Mark},
+    utils::secret,
 };
 
 const CONTRACT: &str = include_str!("contract.nix");
@@ -68,16 +68,32 @@ fn host() -> Hostname {
     "nova".parse().unwrap()
 }
 
-/// an ed25519 key pair: the private key's text and the public line
-fn keypair(comment: &str) -> (String, SshKey, String) {
+/// an ed25519 host key: what sshd presents
+fn host_key(comment: &str) -> SshKey {
     let mut key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap();
     key.set_comment(comment);
-    let line = key.public_key().to_openssh().unwrap();
-    (
-        key.to_openssh(LineEnding::LF).unwrap().to_string(),
-        SshKey::parse(&line).unwrap(),
-        line,
-    )
+    SshKey::parse(&key.public_key().to_openssh().unwrap()).unwrap()
+}
+
+/// a post-quantum age identity, written at `path` with its recipient in
+/// `<path>.pub`
+fn write_identity(path: &Path) -> Recipient {
+    let new = NewIdentity::generate();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, format!("{}\n", new.secret.as_str())).unwrap();
+    std::fs::write(pub_path(path), format!("{}\n", new.recipient)).unwrap();
+    new.recipient
+}
+
+fn pub_path(path: &Path) -> PathBuf {
+    let mut file = path.as_os_str().to_owned();
+    file.push(".pub");
+    file.into()
+}
+
+/// the identity in an identity file
+fn identity_at(path: &Path) -> age::pq::Identity {
+    secret::post_quantum_identity(&std::fs::read(path).unwrap()).unwrap()
 }
 
 /// a fleet of two machines, `altar` (the admin this test runs as) and
@@ -88,11 +104,10 @@ struct Fleet {
     root: PathBuf,
     origin: PathBuf,
     checkout: PathBuf,
-    /// altar's private host key, which opens every secret
+    /// altar's age identity, which opens every secret
     identity: PathBuf,
-    admin: SshKey,
-    old: SshKey,
-    nova: SshKey,
+    admin: Recipient,
+    old: Recipient,
     world: Arc<Mutex<World>>,
     pulls: Arc<Mutex<Pulls>>,
 }
@@ -109,13 +124,10 @@ impl Fleet {
         );
         git(&root, &["clone", "--quiet", "origin.git", "checkout"]);
 
-        let (private, admin, admin_line) = keypair("root@altar");
-        let identity = root.join("altar").join("ssh_host_ed25519_key");
-        std::fs::create_dir_all(identity.parent().unwrap()).unwrap();
-        std::fs::write(&identity, private).unwrap();
-        std::fs::write(identity.with_extension("pub"), format!("{admin_line}\n")).unwrap();
-        let (_, old, old_line) = keypair("root@old");
-        let (_, nova, _) = keypair("root@nova");
+        let identity = root.join("altar").join("host_key");
+        let admin = write_identity(&identity);
+        let old = write_identity(&root.join("old").join("host_key"));
+        let nova = host_key("root@nova");
 
         let fleet = Self {
             _dir: dir,
@@ -127,13 +139,12 @@ impl Fleet {
             identity,
             admin,
             old,
-            nova,
         };
         fleet.commit_on_main(&[
             (".coeus/bootstrap.nix", CONTRACT),
-            ("hosts/altar/host.pub", &format!("{admin_line}\n")),
+            ("hosts/altar/age.pub", &format!("{}\n", fleet.admin)),
             ("hosts/altar/admin", ""),
-            ("hosts/old/host.pub", &format!("{old_line}\n")),
+            ("hosts/old/age.pub", &format!("{}\n", fleet.old)),
         ]);
         let everyone = [fleet.admin.clone(), fleet.old.clone()];
         fleet.seal_on_main("secrets/shared.age", &everyone);
@@ -157,7 +168,7 @@ impl Fleet {
     }
 
     /// a secret for `recipients`, committed on main
-    fn seal_on_main(&self, path: &str, recipients: &[SshKey]) {
+    fn seal_on_main(&self, path: &str, recipients: &[Recipient]) {
         let file = self.checkout.join(path);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         secrets::create(&file, b"sealed", recipients).unwrap();
@@ -297,8 +308,27 @@ impl Fleet {
         log.lines().map(str::to_owned).collect()
     }
 
-    fn opens(&self, path: &str, key: &SshKey) -> bool {
-        Header::read(&self.clone().join(path)).unwrap().names(key)
+    /// nova's identity, as the run wrote it on the machine
+    fn nova_identity(&self) -> age::pq::Identity {
+        let world = self.world.lock().unwrap();
+        let (path, new) = world.identity.as_ref().expect("nova has an identity");
+        assert_eq!(
+            path,
+            Path::new("/etc/age/host_key"),
+            "where the contract says"
+        );
+        new.secret.parse().unwrap()
+    }
+
+    fn nova_recipient(&self) -> Recipient {
+        let world = self.world.lock().unwrap();
+        world.identity.as_ref().unwrap().1.recipient.clone()
+    }
+
+    /// whether `identity` opens the secret at `path` in the clone
+    fn opens(&self, path: &str, identity: &age::pq::Identity) -> bool {
+        let file = std::fs::read(self.clone().join(path)).unwrap();
+        secret::decrypt(identity, &file).is_ok()
     }
 
     /// everything a run that got everywhere leaves, however many runs and
@@ -342,10 +372,16 @@ impl Fleet {
             Some(git(&self.clone(), &["rev-parse", "HEAD"]).as_str())
         );
         assert_eq!(git(&self.clone(), &["status", "--porcelain"]), "");
-        assert!(self.opens("secrets/shared.age", &self.nova));
-        assert!(self.opens("hosts/nova/token.age", &self.nova));
-        assert!(self.opens("hosts/nova/ssh.age", &self.admin));
-        assert!(!self.opens("hosts/old/token.age", &self.nova));
+        let nova = self.nova_identity();
+        let admin = identity_at(&self.identity);
+        assert!(self.opens("secrets/shared.age", &nova));
+        assert!(self.opens("hosts/nova/token.age", &nova));
+        assert!(self.opens("hosts/nova/ssh.age", &admin));
+        assert!(!self.opens("hosts/old/token.age", &nova));
+        assert_eq!(
+            std::fs::read_to_string(self.clone().join("hosts/nova/age.pub")).unwrap(),
+            format!("{}\n", self.nova_recipient())
+        );
         assert_eq!(
             ran.saved
                 .last_run

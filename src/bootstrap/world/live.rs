@@ -1,13 +1,13 @@
 //! the machine through ssh and coeusd
 
-use std::sync::OnceLock;
+use std::{path::Path, sync::OnceLock};
 
 use eyre::{Result, eyre};
 
 use super::{Answer, Machine, NixReady, Reached};
 use crate::{
     bootstrap::{
-        Bootstrap,
+        Bootstrap, Recipient,
         fleet::{self, Answered, Reboot},
         remote::{self, NixState, Probed, SessionKey, Ssh, Target},
         switch::{self, Release, Switched},
@@ -51,6 +51,16 @@ impl Machine for Live {
     async fn probed(&self, bootstrap: &Bootstrap, console: &Console) -> Result<Probed> {
         let stock = self.target()?.stock(bootstrap, console).await?;
         Ok(stock.probed.clone())
+    }
+
+    async fn recipient(
+        &self,
+        identity: &Path,
+        bootstrap: &Bootstrap,
+        console: &Console,
+    ) -> Result<Recipient> {
+        let stock = self.target()?.stock(bootstrap, console).await?;
+        remote::recipient(stock, identity, console).await
     }
 
     async fn nix(&self, bootstrap: &Bootstrap, console: &Console) -> Result<NixReady> {

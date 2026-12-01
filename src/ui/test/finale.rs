@@ -167,10 +167,7 @@ fn blocks_say_what_a_person_must_do() {
             )],
         },
     });
-    assert_eq!(
-        lines[0],
-        "[⚠] coeus cannot rekey 1 secret without losing a recipient it does not know"
-    );
+    assert_eq!(lines[0], "[⚠] coeus cannot rekey 1 secret");
     assert!(lines[1].contains("secrets/yubi.age: it is also encrypted to a piv-p256"));
     assert!(lines[2].contains("leave them out"), "{lines:?}");
 

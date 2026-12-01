@@ -1,11 +1,11 @@
 //! what coeus tells the contract about the machine: `{ name, hostKey,
-//! facts, answers }`
+//! recipient, facts, answers }`
 
 use serde::Serialize;
 
 use super::Answers;
 use crate::{
-    bootstrap::{SshKey, remote::Facts},
+    bootstrap::{Recipient, SshKey, remote::Facts},
     common::model::Hostname,
 };
 
@@ -14,8 +14,10 @@ use crate::{
 pub struct Input {
     /// the machine's fleet name
     pub name: Hostname,
-    /// the pinned key, without a comment
+    /// the pinned ssh host key, without a comment
     pub host_key: SshKey,
+    /// the machine's age recipient, which its secrets are encrypted to
+    pub recipient: Recipient,
     pub facts: Facts,
     /// questions not answered yet are absent
     pub answers: Answers,

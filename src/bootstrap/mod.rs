@@ -15,6 +15,7 @@ mod enroll;
 pub mod fleet;
 pub mod key;
 mod publish;
+mod recipient;
 mod rekey;
 pub mod remote;
 pub mod run;
@@ -30,6 +31,7 @@ mod test;
 use std::{collections::BTreeMap, path::PathBuf};
 
 pub use key::SshKey;
+pub use recipient::{NewIdentity, Recipient};
 pub(crate) use run::run;
 pub use step::{Blocker, Evidence, Finale, Step};
 

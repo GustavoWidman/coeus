@@ -6,6 +6,7 @@
 mod call;
 mod exec;
 mod facts;
+mod identity;
 mod nix;
 mod private;
 mod probe;
@@ -21,8 +22,9 @@ pub(crate) mod test;
 use eyre::{Result, WrapErr, bail, eyre};
 use tokio::sync::OnceCell;
 
-pub use call::{AdoptCall, Call};
+pub use call::{AdoptCall, Call, IdentityLines};
 pub use facts::{BootLoader, Facts, Platform, System};
+pub use identity::recipient;
 pub use nix::{NixState, converge as converge_nix, move_etc_aside};
 pub use private::write as write_private;
 pub use probe::Probed;

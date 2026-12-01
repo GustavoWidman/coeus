@@ -98,8 +98,9 @@ pub enum Blocker {
     /// this machine's identity is not among these secrets' recipients, so it
     /// is not an admin of the fleet
     NotAdmin { files: Vec<RepoPath> },
-    /// secrets whose recipients coeus cannot tell, with why: a rekey would
-    /// lose a recipient it does not know
+    /// secrets coeus cannot rekey, with why: a recipient it does not know,
+    /// which a rekey would lose, or a classic one, which an admin's
+    /// post-quantum identity cannot open
     Unreadable { files: Vec<(RepoPath, String)> },
     /// a file the enrollment adds is on the default branch already: the
     /// machine is enrolled there
@@ -137,8 +138,8 @@ impl fmt::Display for Blocker {
         match self {
             Self::NotAdmin { .. } => f.write_str("this machine is not an admin of the fleet"),
             Self::Unreadable { files } => match files.as_slice() {
-                [(one, _)] => write!(f, "coeus cannot tell who opens {one}"),
-                files => write!(f, "coeus cannot tell who opens {} secrets", files.len()),
+                [(one, _)] => write!(f, "coeus cannot rekey {one}"),
+                files => write!(f, "coeus cannot rekey {} secrets", files.len()),
             },
             Self::Enrolled { .. } => f.write_str("the machine is enrolled on the default branch"),
             Self::Reanswered { .. } => f.write_str("it was enrolled with other answers"),
