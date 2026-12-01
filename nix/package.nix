@@ -78,8 +78,9 @@ let
     }
   );
 
-  # the tests also read recorded nix output, sample contracts and the web
-  # dashboard's contracts and types, which the package itself never needs
+  # the tests also read recorded nix output, sample contracts, files Go's
+  # age wrote and the web dashboard's contracts and types, which the package
+  # itself never needs
   checkArgs = args // {
     inherit cargoArtifacts;
     src = lib.fileset.toSource {
@@ -88,6 +89,7 @@ let
         sources
         ../src/nix/fixtures
         ../src/bootstrap/contract/test/fixtures
+        ../src/bootstrap/secrets/test/fixtures
         ../src/bootstrap/test/run/contract.nix
         ../contract/web.json
         ../contract/push.json

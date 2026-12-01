@@ -12,7 +12,8 @@ use serde::Deserialize;
 #[serde(deny_unknown_fields)]
 pub struct Head {
     pub version: u32,
-    /// where an admin keeps the identity that opens every secret
+    /// where every machine keeps its age identity; an admin's opens every
+    /// secret
     pub identity: String,
 }
 

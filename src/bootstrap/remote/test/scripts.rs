@@ -3,7 +3,10 @@
 
 use std::{fs, os::unix::fs::symlink, path::Path, process::Command};
 
-use crate::bootstrap::{SshKey, remote::Call};
+use crate::bootstrap::{
+    NewIdentity, SshKey,
+    remote::{Call, IdentityLines},
+};
 
 const KEY: &str =
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBqyOKVkbPDCemEVQJa2aQiocqctG5AenH2AeYZEHd/L";
@@ -174,4 +177,77 @@ fn the_installers_nix_custom_conf_goes_aside_too() {
         fs::read_to_string(etc.join("nix/nix.custom.conf.before-nix-darwin")).unwrap(),
         "# written by the installer\n"
     );
+}
+
+/// `call` run here with `stdin` written to it
+fn run_with(call: &Call, scratch: &Path, stdin: &[u8]) -> std::process::Output {
+    use std::{io::Write, process::Stdio};
+
+    let argv = scratched(call, scratch);
+    let mut child = Command::new(&argv[0])
+        .args(&argv[1..])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(stdin).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn an_identity_is_written_once_its_key_for_root_alone() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let scratch = tempfile::tempdir().unwrap();
+    let identity = "/etc/age/host_key";
+    let read = Call::ReadRecipient {
+        identity: identity.into(),
+    };
+    let recipient = |scratch: &Path| String::from_utf8(run(&read, scratch).stdout).unwrap();
+    assert_eq!(recipient(scratch.path()), "", "no identity yet");
+
+    let new = NewIdentity::generate();
+    let install = Call::InstallIdentity {
+        identity: identity.into(),
+        lines: IdentityLines::from(&new),
+    };
+    let output = run_with(&install, scratch.path(), install.stdin().unwrap());
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(recipient(scratch.path()), format!("{}\n", new.recipient));
+
+    let key = scratch.path().join("etc/age/host_key");
+    assert_eq!(
+        fs::read_to_string(&key).unwrap(),
+        format!("{}\n", new.secret.as_str())
+    );
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&key), 0o400);
+    assert_eq!(mode(&key.with_extension("pub")), 0o444);
+    let left: Vec<_> = fs::read_dir(key.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left.len(), 2, "{left:?}");
+
+    // a key already there is never replaced, even without its recipient
+    fs::remove_file(key.with_extension("pub")).unwrap();
+    let other = NewIdentity::generate();
+    let again = Call::InstallIdentity {
+        identity: identity.into(),
+        lines: IdentityLines::from(&other),
+    };
+    let output = run_with(&again, scratch.path(), again.stdin().unwrap());
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("is there already"));
+    assert_eq!(
+        fs::read_to_string(&key).unwrap(),
+        format!("{}\n", new.secret.as_str())
+    );
+
+    // nor is anything written without a key on stdin
+    let elsewhere = tempfile::tempdir().unwrap();
+    let output = run_with(&install, elsewhere.path(), b"");
+    assert!(!output.status.success());
+    assert!(!elsewhere.path().join("etc/age/host_key").exists());
 }

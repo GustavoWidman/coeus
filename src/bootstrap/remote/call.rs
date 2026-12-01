@@ -1,10 +1,12 @@
 //! every command coeus runs on a machine, so none is built from a string
 //! anywhere else. `argv` is pure and every variant's is pinned by a test.
 
-use std::path::PathBuf;
+use std::{fmt, path::PathBuf};
+
+use zeroize::Zeroizing;
 
 use crate::{
-    bootstrap::SshKey,
+    bootstrap::{NewIdentity, SshKey},
     common::model::{Hostname, NarHash, OrderId, StorePath},
 };
 
@@ -15,6 +17,16 @@ pub enum Call {
     Probe { login_user: String },
     /// `nixos-generate-config --show-hardware-config`, as root
     HardwareConfig,
+    /// the machine's age recipient, the first line of `<identity>.pub`;
+    /// nothing when there is no such file
+    ReadRecipient { identity: PathBuf },
+    /// a new age identity written at `identity` and its recipient at
+    /// `<identity>.pub`, as root, the two lines read on stdin. refused when
+    /// `identity` is there already, so no key is ever replaced
+    InstallIdentity {
+        identity: PathBuf,
+        lines: IdentityLines,
+    },
     /// Determinate's installer, as root, without questions
     InstallNix,
     /// `/nix/nix-installer repair`, for an install a crash cut short
@@ -73,12 +85,61 @@ pub struct AdoptCall {
     pub follow: Option<u64>,
 }
 
+/// what [Call::InstallIdentity] reads on stdin: the secret key, then its
+/// recipient, a line each. never printed
+#[derive(Clone, PartialEq, Eq)]
+pub struct IdentityLines(Zeroizing<String>);
+
+impl From<&NewIdentity> for IdentityLines {
+    fn from(new: &NewIdentity) -> Self {
+        Self(Zeroizing::new(format!(
+            "{}\n{}\n",
+            new.secret.as_str(),
+            new.recipient
+        )))
+    }
+}
+
+impl fmt::Debug for IdentityLines {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("IdentityLines(…)")
+    }
+}
+
 /// where nix is when the login shell did not say: Determinate's profile on
 /// a Mac, the system's on NixOS. root's ssh session on a Mac has neither.
 const NIX_PATH: &str =
     r#"PATH="/nix/var/nix/profiles/default/bin:/run/current-system/sw/bin:$PATH" exec "$@""#;
 
 const INSTALL_NIX: &str = "curl --proto '=https' --tlsv1.2 -fsSL https://install.determinate.systems/nix | sh -s -- install --no-confirm";
+
+/// `$1` the identity; prints nothing when it has no recipient beside it
+const READ_RECIPIENT: &str = r#"head -n 1 "$1.pub" 2>/dev/null || true
+"#;
+
+/// `$1` the identity; the secret key and its recipient on stdin, a line
+/// each. the key is written only where nothing is, readable by root alone,
+/// and renamed into place before its recipient, so a recipient on disk
+/// always has its key
+const INSTALL_IDENTITY: &str = r#"set -eu
+key=$1
+if [ -e "$key" ]; then
+  echo "$key is there already, without $key.pub: write its recipient there (age-keygen -y), or move it away" >&2
+  exit 1
+fi
+dir=$(dirname "$key")
+[ -d "$dir" ] || install -d -m 0755 "$dir"
+IFS= read -r secret
+IFS= read -r recipient
+case "$secret" in AGE-SECRET-KEY-PQ-1*) ;; *) echo "no age identity on stdin" >&2; exit 1 ;; esac
+rm -f "$key.coeus" "$key.pub.coeus"
+(umask 077 && printf '%s\n' "$secret" > "$key.coeus")
+printf '%s\n' "$recipient" > "$key.pub.coeus"
+chmod 0400 "$key.coeus"
+chmod 0444 "$key.pub.coeus"
+mv "$key.coeus" "$key"
+mv "$key.pub.coeus" "$key.pub"
+"#;
 
 /// `$1` the whole `authorized_keys` line, `$2` the key it carries
 const INSTALL_SESSION_KEY: &str = r#"set -eu
@@ -158,6 +219,20 @@ impl Call {
         match self {
             Self::Probe { login_user } => words(["sh", "-s", "--", login_user]),
             Self::HardwareConfig => with_nix(["nixos-generate-config", "--show-hardware-config"]),
+            Self::ReadRecipient { identity } => words([
+                "sh",
+                "-c",
+                READ_RECIPIENT,
+                "sh",
+                &identity.display().to_string(),
+            ]),
+            Self::InstallIdentity { identity, .. } => words([
+                "sh",
+                "-c",
+                INSTALL_IDENTITY,
+                "sh",
+                &identity.display().to_string(),
+            ]),
             Self::InstallNix => words(["sh", "-c", INSTALL_NIX]),
             Self::RepairNix => words(["/nix/nix-installer", "repair", "--no-confirm"]),
             Self::MoveEtcAside => words(["sh", "-c", MOVE_ETC_ASIDE]),
@@ -215,13 +290,17 @@ impl Call {
 
     /// whether it must run as root
     pub fn privileged(&self) -> bool {
-        !matches!(self, Self::Probe { .. } | Self::Tailscale | Self::Running)
+        !matches!(
+            self,
+            Self::Probe { .. } | Self::ReadRecipient { .. } | Self::Tailscale | Self::Running
+        )
     }
 
     /// what the call reads on stdin, beyond a sudo password
-    pub fn stdin(&self) -> Option<&'static [u8]> {
+    pub fn stdin(&self) -> Option<&[u8]> {
         match self {
             Self::Probe { .. } => Some(include_bytes!("probe.sh")),
+            Self::InstallIdentity { lines, .. } => Some(lines.0.as_bytes()),
             _ => None,
         }
     }

@@ -1,10 +1,34 @@
-//! age files opened in memory with an ssh key, the plaintext zeroed on drop
+//! age files opened in memory, the plaintext zeroed on drop
 
 use std::{io::Read, iter};
 
 use age::armor::ArmoredReader;
 use eyre::{Result, eyre};
 use zeroize::Zeroizing;
+
+/// the one key an age identity file holds: `AGE-SECRET-KEY-PQ-1…`, with
+/// `#` comments and blank lines around it, as `age-keygen -pq` writes it
+pub fn post_quantum_identity(private: &[u8]) -> Result<age::pq::Identity> {
+    let text = std::str::from_utf8(private).map_err(|_| eyre!("not an age identity file"))?;
+    let keys: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    let key = match keys.as_slice() {
+        [key] if key.starts_with("AGE-SECRET-KEY-PQ-1") => key,
+        [first, _, ..] if first.starts_with("AGE-SECRET-KEY-") => {
+            return Err(eyre!("an age identity file with exactly one key is needed"));
+        }
+        _ => {
+            return Err(eyre!(
+                "a post-quantum age identity (AGE-SECRET-KEY-PQ-1…, `age-keygen -pq`) is needed"
+            ));
+        }
+    };
+    key.parse()
+        .map_err(|why| eyre!("not a post-quantum age identity: {why}"))
+}
 
 /// an unencrypted OpenSSH ed25519 or rsa private key
 pub fn ssh_identity(private: &[u8]) -> Result<age::ssh::Identity> {

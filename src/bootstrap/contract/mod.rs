@@ -31,17 +31,19 @@ pub use input::{Input, nix_string};
 pub use question::{Answers, Question, QuestionKind};
 pub use wire::{Choice, FirstSwitch, Messages};
 
-use crate::bootstrap::SshKey;
+use crate::bootstrap::Recipient;
 
 /// where a repository keeps its contract, from its root
 pub const DEFAULT_PATH: &str = ".coeus/bootstrap.nix";
 
-/// the contract version this coeus speaks
-pub const VERSION: u32 = 1;
+/// the contract version this coeus speaks. version 2 encrypts every secret
+/// to post-quantum age recipients, and names where each machine keeps its
+/// age identity; version 1 encrypted to ssh host keys
+pub const VERSION: u32 = 2;
 
 /// each secret's recipients; `None` for a `.age` file the repository does
 /// not manage
-pub type Rules = BTreeMap<RepoPath, Option<Vec<SshKey>>>;
+pub type Rules = BTreeMap<RepoPath, Option<Vec<Recipient>>>;
 
 pub struct Contract {
     /// the contract file, absolute
@@ -88,8 +90,9 @@ impl Contract {
         })
     }
 
-    /// the identity an admin opens every secret with, such as
-    /// `/etc/ssh/ssh_host_ed25519_key`
+    /// where every machine keeps its age identity, such as
+    /// `/etc/age/host_key`, its recipient beside it in `<identity>.pub`. an
+    /// admin opens every secret with its own; coeus writes a new machine's
     pub fn identity(&self) -> &Path {
         &self.identity
     }
@@ -139,7 +142,7 @@ impl Contract {
                     .as_ref()
                     .map(|keys| {
                         keys.iter()
-                            .map(|key| SshKey::parse(key))
+                            .map(|key| Recipient::parse(key))
                             .collect::<eyre::Result<Vec<_>>>()
                     })
                     .transpose()

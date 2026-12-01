@@ -2,8 +2,8 @@ use zeroize::Zeroizing;
 
 use crate::{
     bootstrap::{
-        SshKey,
-        remote::{AdoptCall, Call, Privilege},
+        NewIdentity, SshKey,
+        remote::{AdoptCall, Call, IdentityLines, Privilege},
     },
     common::model::OrderId,
 };
@@ -116,6 +116,32 @@ fn the_fleets_coeus_is_built_from_the_shipped_source_with_its_substituters() {
         &format!("path:{SOURCE}#nixosConfigurations.nova.config.services.coeus.package")
     );
     assert!(call.privileged());
+}
+
+#[test]
+fn the_identity_is_read_as_the_login_and_written_as_root_from_stdin() {
+    let read = Call::ReadRecipient {
+        identity: "/etc/age/host_key".into(),
+    };
+    assert_eq!(read.argv()[3..], ["sh", "/etc/age/host_key"]);
+    assert!(!read.privileged());
+    assert_eq!(read.stdin(), None);
+
+    let new = NewIdentity::generate();
+    let install = Call::InstallIdentity {
+        identity: "/etc/age/host_key".into(),
+        lines: IdentityLines::from(&new),
+    };
+    assert_eq!(install.argv()[3..], ["sh", "/etc/age/host_key"]);
+    assert!(install.privileged());
+    let stdin = String::from_utf8(install.stdin().unwrap().to_vec()).unwrap();
+    assert_eq!(
+        stdin,
+        format!("{}\n{}\n", new.secret.as_str(), new.recipient)
+    );
+    // the key never reaches argv or a log line
+    assert!(!install.argv().concat().contains(new.secret.as_str()));
+    assert!(!format!("{install:?}").contains(new.secret.as_str()));
 }
 
 #[test]

@@ -1,8 +1,9 @@
-//! the identity an admin opens every secret with, by default its ssh host
-//! key. its public half is world-readable and checked first; the private
-//! half is read once, through `sudo cat` when only root may read it (sudo
-//! prompts on the terminal itself, so Touch ID and the person's pam setup
-//! apply), and lives in memory only.
+//! the identity an admin opens every secret with: its host identity, a
+//! post-quantum age key. its recipient, in `<identity>.pub`, is
+//! world-readable and checked first; the private key is read once, through
+//! `sudo cat` when only root may read it (sudo prompts on the terminal
+//! itself, so Touch ID and the person's pam setup apply), and lives in
+//! memory only.
 
 use std::{
     io,
@@ -10,26 +11,25 @@ use std::{
     process::Stdio,
 };
 
-use eyre::{WrapErr, bail, eyre};
+use eyre::{WrapErr, bail};
 use tokio::process::Command;
 use zeroize::Zeroizing;
 
-use crate::{bootstrap::SshKey, utils::secret};
+use crate::{bootstrap::Recipient, utils::secret};
 
 pub struct AdminIdentity {
-    public: SshKey,
-    /// age keeps the private key in a secret box, zeroed on drop
-    identity: age::ssh::Identity,
+    public: Recipient,
+    /// in memory only, read once
+    identity: age::pq::Identity,
 }
 
 impl AdminIdentity {
     /// `<path>.pub`, no privilege needed
-    pub fn public(path: &Path) -> eyre::Result<SshKey> {
+    pub fn public(path: &Path) -> eyre::Result<Recipient> {
         let file = public_path(path);
-        let text = std::fs::read_to_string(&file).wrap_err_with(|| {
-            format!("failed to read the admin's public key {}", file.display())
-        })?;
-        SshKey::parse(text.trim()).wrap_err_with(|| format!("in {}", file.display()))
+        let text = std::fs::read_to_string(&file)
+            .wrap_err_with(|| format!("failed to read the admin's recipient {}", file.display()))?;
+        Recipient::parse(&text).wrap_err_with(|| format!("in {}", file.display()))
     }
 
     /// the private key at `path`, read directly when this user may, through
@@ -49,18 +49,21 @@ impl AdminIdentity {
             .wrap_err_with(|| format!("in the admin's identity {}", path.display()))
     }
 
-    /// an unencrypted OpenSSH private key, whose public half must be `public`
-    fn from_private(public: SshKey, private: &[u8]) -> eyre::Result<Self> {
-        let identity = secret::ssh_identity(private)?;
-        let found = age::ssh::Recipient::try_from(identity.clone())
-            .map_err(|_| eyre!("an ssh-ed25519 or ssh-rsa key is needed"))?;
-        if SshKey::parse(&found.to_string())? != public {
-            bail!("the private key is not the one its .pub file names ({public})");
+    /// an age identity file holding one post-quantum key, whose recipient
+    /// must be `public`
+    fn from_private(public: Recipient, private: &[u8]) -> eyre::Result<Self> {
+        let identity = secret::post_quantum_identity(private)?;
+        let found = Recipient::parse(&identity.to_public().to_string())?;
+        if found != public {
+            bail!(
+                "the private key is not the one its .pub file names ({})",
+                public.short()
+            );
         }
         Ok(Self { public, identity })
     }
 
-    pub fn key(&self) -> &SshKey {
+    pub fn recipient(&self) -> &Recipient {
         &self.public
     }
 

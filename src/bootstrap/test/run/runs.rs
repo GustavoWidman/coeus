@@ -88,7 +88,7 @@ async fn the_base_moving_after_the_switch_rebases_rekeys_and_switches_the_new_he
     assert_eq!(rerun.mark(Step::Push), Mark::Done);
     assert_eq!(rerun.mark(Step::Switch), Mark::Done);
     assert_eq!(rerun.mark(Step::Review), Mark::Done);
-    assert!(fleet.opens("secrets/later.age", &fleet.nova));
+    assert!(fleet.opens("secrets/later.age", &fleet.nova_identity()));
     let world = fleet.world.lock().unwrap();
     assert_eq!(world.jobs.len(), 2, "the rebased head is switched to");
     assert_eq!(world.ssh, 1);
@@ -234,9 +234,7 @@ async fn a_signed_out_gh_blocks_the_push_and_a_non_admin_the_rekey() {
     ));
 
     let other = Fleet::new().await;
-    let (private, _, line) = super::keypair("root@stranger");
-    std::fs::write(&other.identity, private).unwrap();
-    std::fs::write(other.identity.with_extension("pub"), line).unwrap();
+    super::write_identity(&other.identity);
     let ran = other.run(&Kill::default()).await.unwrap();
     let Finale::Blocked {
         at: Step::Rekey,
@@ -294,7 +292,11 @@ async fn a_rekey_stopped_before_its_commit_is_finished_and_an_edit_blocks() {
     // a person's `agenix -e`: the same recipients, another secret
     let shared = fleet.clone().join("secrets/shared.age");
     let edited = fleet.root.join("edited.age");
-    let everyone = [fleet.admin.clone(), fleet.old.clone(), fleet.nova.clone()];
+    let everyone = [
+        fleet.admin.clone(),
+        fleet.old.clone(),
+        fleet.nova_recipient(),
+    ];
     crate::bootstrap::secrets::create(&edited, b"edited", &everyone).unwrap();
     std::fs::rename(&edited, &shared).unwrap();
     let ran = fleet.run(&Kill::default()).await.unwrap();

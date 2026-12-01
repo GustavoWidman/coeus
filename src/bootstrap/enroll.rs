@@ -8,7 +8,7 @@ use eyre::{Result, WrapErr, bail, eyre};
 use zeroize::Zeroizing;
 
 use super::{
-    Blocker, Bootstrap, SshKey, Step,
+    Blocker, Bootstrap, Recipient, SshKey, Step,
     branch::{self, Branch},
     contract::{self, Contract, Enrollment, Generator, Input, Question, RepoPath},
     remote::{Facts, Ssh},
@@ -32,6 +32,8 @@ pub struct Enrolled {
     pub contract: Contract,
     pub enrollment: Enrollment,
     pub host_key: SshKey,
+    /// what its secrets are encrypted to
+    pub recipient: Recipient,
     pub facts: Facts,
 }
 
@@ -78,9 +80,22 @@ pub async fn enroll<M: Machine>(
         }
     };
 
+    let recipient = match (&found, &bootstrap.saved.recipient) {
+        (Some(_), Some(recipient)) => recipient.clone(),
+        _ => {
+            let recipient = machine
+                .recipient(contract.identity(), bootstrap, console)
+                .await?;
+            bootstrap.saved.recipient = Some(recipient.clone());
+            bootstrap.state.save(&bootstrap.saved)?;
+            recipient
+        }
+    };
+
     let mut input = Input {
         name: host.clone(),
         host_key: host_key.clone(),
+        recipient: recipient.clone(),
         facts,
         answers: bootstrap.saved.answers.clone(),
     };
@@ -109,6 +124,7 @@ pub async fn enroll<M: Machine>(
             contract,
             enrollment,
             host_key,
+            recipient,
             facts: input.facts,
         },
     })

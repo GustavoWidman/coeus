@@ -3,7 +3,7 @@
 //! ```text
 //! $XDG_STATE_HOME/coeus/bootstrap/<host>/   (~/.local/state/… without it)
 //!   bootstrap.toml       Saved: how to reach it, the repository, answers,
-//!                        the stock machine's facts
+//!                        the stock machine's facts, its age recipient
 //!   known_hosts          the one ed25519 host key the person trusted
 //!   session_key[.pub]    the key root's authorized_keys holds until cleanup
 //!   lock                 flock held by the run in progress
@@ -26,7 +26,7 @@ use eyre::{Result, WrapErr, eyre};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    bootstrap::{contract::Answers, remote::Facts},
+    bootstrap::{Recipient, contract::Answers, remote::Facts},
     common::model::{Hostname, Timestamp},
 };
 
@@ -54,6 +54,9 @@ pub struct Saved {
     /// which the switch replaces for good: the contract's input keeps
     /// saying the same about it once ssh is gone
     pub facts: Option<Facts>,
+    /// the machine's age recipient, read or written before it was
+    /// enrolled, so a run where only coeusd answers enrolls the same one
+    pub recipient: Option<Recipient>,
     /// display only: no decision reads it
     pub last_run: Option<LastRun>,
 }
