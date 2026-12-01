@@ -235,7 +235,7 @@ the subscription file is a json array of what each browser's `PushSubscription.t
 [{ "name": "iphone", "endpoint": "https://web.push.apple.com/…", "keys": { "p256dh": "B…", "auth": "…" } }]
 ```
 
-both files are read at every send, so a deploy that changes them needs no restart. where they are still age files, as in a ci checkout, `identityFile` (`identity_file`) names an ssh private key that opens them in memory, and nothing is ever written in clear. `coeus push test` sends "coeus test · from <host>" and prints one line per device:
+both files are read at every send, so a deploy that changes them needs no restart. where they are still age files, as in a ci checkout, `identityFile` (`identity_file`) names an age identity file (`age-keygen -pq` makes a post-quantum one) or an ssh private key that opens them in memory, and nothing is ever written in clear. `coeus push test` sends "coeus test · from <host>" and prints one line per device:
 
 ```text
 [✓] iphone: delivered

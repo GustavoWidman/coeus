@@ -13,8 +13,8 @@ pub struct PushSettings {
     pub vapid_key_file: PathBuf,
     /// a JSON array of `PushSubscription.toJSON()` objects, each with a `name`
     pub subscriptions_file: PathBuf,
-    /// an ssh private key that opens both files, when they are still
-    /// age-encrypted
+    /// an age identity file, or an ssh private key, that opens both files
+    /// when they are still age-encrypted
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity_file: Option<PathBuf>,
 }

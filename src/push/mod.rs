@@ -63,7 +63,7 @@ impl Push {
     pub fn load(settings: &PushSettings) -> Result<Self> {
         let identity = match &settings.identity_file {
             Some(path) => Some(
-                secret::ssh_identity(&read(path)?)
+                secret::identity(&read(path)?)
                     .wrap_err_with(|| format!("in the push identity {}", path.display()))?,
             ),
             None => None,
@@ -71,7 +71,7 @@ impl Push {
         let open = |path: &Path| -> Result<Zeroizing<Vec<u8>>> {
             let bytes = read(path)?;
             match &identity {
-                Some(identity) => secret::decrypt(identity, &bytes)
+                Some(identity) => secret::decrypt(identity.as_ref(), &bytes)
                     .wrap_err_with(|| format!("failed to decrypt {}", path.display())),
                 None => Ok(bytes),
             }
