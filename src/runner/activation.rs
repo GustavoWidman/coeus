@@ -60,7 +60,7 @@ impl Activation {
         Some(Self {
             platform,
             action,
-            toplevel: system.current()?,
+            toplevel: system.activated()?,
             generation: None,
             install_bootloader: false,
         })

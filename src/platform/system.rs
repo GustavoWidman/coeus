@@ -1,4 +1,5 @@
 use std::{
+    cmp::Reverse,
     fs,
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
@@ -24,9 +25,10 @@ pub struct SystemFacts {
 
 /// where a machine keeps its systems: the system profile with its numbered
 /// generations, and the running and booted systems under `/run`. read through
-/// symlinks only, never through the store paths they name.
+/// symlinks only, those that name a system inside of a generation included.
 #[derive(Clone, Debug)]
 pub struct SystemRoot {
+    root: PathBuf,
     profiles: PathBuf,
     run: PathBuf,
 }
@@ -43,6 +45,7 @@ impl SystemRoot {
 
     pub fn at(root: &Path) -> Self {
         Self {
+            root: root.to_owned(),
             profiles: root.join("nix/var/nix/profiles"),
             run: root.join("run"),
         }
@@ -56,14 +59,20 @@ impl SystemRoot {
         self.profiles.join(format!("system-{number}-link"))
     }
 
-    /// the running system
+    /// the running system, or the generation it is inside of
     pub fn current(&self) -> Option<StorePath> {
-        resolve(&self.run.join("current-system"))
+        Some(self.outermost(self.activated()?))
     }
 
-    /// the system the machine booted, NixOS only
+    /// the system the machine booted, or the generation it is inside of,
+    /// NixOS only
     pub fn booted(&self) -> Option<StorePath> {
-        resolve(&self.run.join("booted-system"))
+        Some(self.outermost(resolve(&self.run.join("booted-system"))?))
+    }
+
+    /// the running system itself, also when it is inside of a generation
+    pub fn activated(&self) -> Option<StorePath> {
+        resolve(&self.run.join("current-system"))
     }
 
     /// the system the profile points at, the next boot's default
@@ -126,7 +135,7 @@ impl SystemRoot {
             })
             .collect();
 
-        generations.sort_unstable_by_key(|generation| std::cmp::Reverse(generation.number));
+        generations.sort_unstable_by_key(|generation| Reverse(generation.number));
 
         let profile = self.generation();
         let current = running(&generations, profile, self.current().as_ref());
@@ -137,6 +146,50 @@ impl SystemRoot {
         }
 
         Ok(generations)
+    }
+
+    /// the generation that holds `system` inside of it, the profile's own
+    /// before the newest, or else `system` itself
+    fn outermost(&self, system: StorePath) -> StorePath {
+        let toplevels = self.toplevels();
+        if toplevels.contains(&system) {
+            return system;
+        }
+
+        toplevels
+            .into_iter()
+            .find(|toplevel| self.contains(toplevel, &system))
+            .unwrap_or(system)
+    }
+
+    /// the generations' systems, the profile's own first, then newest first
+    fn toplevels(&self) -> Vec<StorePath> {
+        let profile = self.generation();
+        let mut numbers: Vec<u32> = fs::read_dir(&self.profiles)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| generation_number(entry.ok()?.file_name().to_str()?))
+            .collect();
+        numbers.sort_unstable_by_key(|&number| (Some(number) != profile, Reverse(number)));
+
+        numbers
+            .into_iter()
+            .filter_map(|number| resolve(&self.generation_link(number)))
+            .collect()
+    }
+
+    /// whether `toplevel` links to `system` as one of its specialisations or
+    /// as its Epitaph half, what the machine runs on that kernel
+    fn contains(&self, toplevel: &StorePath, system: &StorePath) -> bool {
+        let toplevel = self.root.join(toplevel.as_str().trim_start_matches('/'));
+        let specialisations = fs::read_dir(toplevel.join("specialisation"))
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| Some(entry.ok()?.path()));
+
+        specialisations
+            .chain([toplevel.join("epitaph")])
+            .any(|link| resolve(&link).as_ref() == Some(system))
     }
 
     fn boots_differently(&self) -> bool {
