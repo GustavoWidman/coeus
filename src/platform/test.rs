@@ -120,6 +120,79 @@ fn the_profile_names_the_running_generation_after_switching_back() {
     assert_eq!(current(root.path()), [10]);
 }
 
+/// a machine on generation 12, whose generations hold the systems `inside`
+/// at these links and which runs and booted `running`
+fn nested(root: &Path, inside: &[(&str, &str, &str)], running: &str) -> SystemRoot {
+    repeated(root, 12);
+    for (generation, link, name) in inside {
+        let link = root.join(&system(generation)[1..]).join(link);
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(system(name), link).unwrap();
+    }
+
+    for link in ["run/current-system", "run/booted-system"] {
+        let link = root.join(link);
+        let _ = std::fs::remove_file(&link);
+        symlink(system(running), link).unwrap();
+    }
+    SystemRoot::at(root)
+}
+
+#[test]
+fn a_system_inside_of_a_generation_is_that_generation() {
+    for link in ["epitaph", "specialisation/travel"] {
+        let root = tempfile::tempdir().unwrap();
+        let machine = nested(root.path(), &[("darwin-system-a", link, "inner")], "inner");
+        let generation = Some(system("darwin-system-a").parse().unwrap());
+
+        assert_eq!(machine.current(), generation, "{link}");
+        assert_eq!(machine.booted(), generation, "{link}");
+        assert_eq!(machine.activated(), Some(system("inner").parse().unwrap()));
+
+        let facts = machine.facts(Platform::NixOs);
+        assert_eq!(facts.current, generation);
+        assert!(!facts.pending_boot);
+
+        let generations = machine.generations().unwrap();
+        assert!(generations[0].current && generations[0].booted);
+        assert_eq!(current(root.path()), [12]);
+    }
+}
+
+#[test]
+fn the_profiles_generation_comes_first_when_several_hold_the_inner_system() {
+    let root = tempfile::tempdir().unwrap();
+    let inside = [
+        ("darwin-system-a", "epitaph", "inner"),
+        ("darwin-system-b", "epitaph", "inner"),
+    ];
+    nested(root.path(), &inside, "inner");
+    assert_eq!(current(root.path()), [12]);
+
+    let profile = root.path().join("nix/var/nix/profiles/system");
+    std::fs::remove_file(&profile).unwrap();
+    symlink("system-11-link", &profile).unwrap();
+    assert_eq!(current(root.path()), [11]);
+
+    // the profile's own system holds nothing here, so the newest that does
+    let root = tempfile::tempdir().unwrap();
+    nested(root.path(), &inside[1..], "inner");
+    assert_eq!(current(root.path()), [11]);
+}
+
+#[test]
+fn a_system_of_no_generation_stays_as_it_is() {
+    let root = tempfile::tempdir().unwrap();
+    let inside = [("darwin-system-a", "epitaph", "inner")];
+    let machine = nested(root.path(), &inside, "stranger");
+
+    let stranger = Some(system("stranger").parse().unwrap());
+    assert_eq!(machine.current(), stranger);
+    assert_eq!(machine.booted(), stranger);
+    assert!(machine.facts(Platform::NixOs).pending_boot);
+    assert!(current(root.path()).is_empty());
+}
+
 #[test]
 fn a_new_kernel_requires_a_reboot_on_nixos() {
     let root = tempfile::tempdir().unwrap();

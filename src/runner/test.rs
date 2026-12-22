@@ -416,6 +416,40 @@ fn undoing_returns_to_the_profile_generation_or_the_running_system() {
 }
 
 #[test]
+fn going_back_from_a_test_keeps_the_specialisation_that_ran() {
+    let root = tempfile::tempdir().unwrap();
+    let profiles = root.path().join("nix/var/nix/profiles");
+    let specialisations = root
+        .path()
+        .join(&store("system-9").as_str()[1..])
+        .join("specialisation");
+    for dir in [&profiles, &specialisations, &root.path().join("run")] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    symlink(store("system-9").as_str(), profiles.join("system-9-link")).unwrap();
+    symlink("system-9-link", profiles.join("system")).unwrap();
+    symlink(store("travel").as_str(), specialisations.join("travel")).unwrap();
+    symlink(
+        store("travel").as_str(),
+        root.path().join("run/current-system"),
+    )
+    .unwrap();
+    let system = SystemRoot::at(root.path());
+
+    let test = Activation::undo(Platform::NixOs, Action::Test, false, &system).unwrap();
+    assert_eq!(test.toplevel, store("travel"));
+
+    let (current, profile) = (system.current(), system.profile_system());
+    let up_to_date = is_up_to_date(
+        Action::Switch,
+        &store("system-9"),
+        current.as_ref(),
+        profile.as_ref(),
+    );
+    assert!(up_to_date);
+}
+
+#[test]
 fn going_back_from_a_switch_that_installed_the_boot_loader_installs_it_again() {
     let root = tempfile::tempdir().unwrap();
     let profiles = root.path().join("nix/var/nix/profiles");
