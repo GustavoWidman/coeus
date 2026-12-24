@@ -1,4 +1,4 @@
-use std::{fmt, path::Path};
+use std::{fmt, path::Path, time::Duration};
 
 use eyre::{Report, Result};
 use log::{info, warn};
@@ -9,7 +9,7 @@ use super::{
     feed::Feed,
     flake::Recipe,
     nix::{self, Call, Nix},
-    process::{Process, Stdout},
+    process::{Process, Silent, Stdout},
 };
 use crate::{
     common::model::{
@@ -40,6 +40,10 @@ impl Runner {
     /// runners a job may go through: each new one means the one before died
     /// with the job unfinished
     const ATTEMPTS: u8 = 3;
+    /// how long nix may write nothing before it counts as hung, which would
+    /// keep every later job waiting. as long as nixpkgs' build farm gives a
+    /// build that is silent.
+    const SILENCE: Duration = Duration::from_secs(2 * 60 * 60);
 
     pub async fn run(path: &Path) -> Result<()> {
         // listening from the start keeps a SIGTERM during activation from
@@ -309,7 +313,19 @@ impl Runner {
     async fn nix(&mut self, call: Call<'_>) -> Result<Vec<u8>> {
         let process = Process::spawn(self.nix.command(&call))?;
         let mut feed = Feed::new(&mut self.writer);
-        let exit = process.finish(&mut feed, Stdout::Capture).await?;
+        let exit = process
+            .finish(&mut feed, Stdout::Capture, Some(Self::SILENCE))
+            .await;
+        let exit = match exit {
+            Err(error) if error.is::<Silent>() => {
+                return Err(Failed(Failure {
+                    message: format!("nix {error}"),
+                    ..feed.fold().failure(self.phase)
+                })
+                .into());
+            }
+            exit => exit?,
+        };
 
         if !exit.status.success() {
             return Err(Failed(feed.fold().failure(self.phase)).into());
@@ -321,7 +337,7 @@ impl Runner {
     async fn exec(&mut self, step: &Step) -> Result<()> {
         let process = Process::spawn(step.command())?;
         let mut feed = Feed::new(&mut self.writer);
-        let exit = process.finish(&mut feed, Stdout::Log).await?;
+        let exit = process.finish(&mut feed, Stdout::Log, None).await?;
 
         if !exit.status.success() {
             return Err(Failed(Failure {
