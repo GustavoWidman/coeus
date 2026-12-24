@@ -8,7 +8,7 @@ use super::{
     guard::{Health, is_running},
     job::{History, Runner},
     nix::{self, Call, Nix},
-    process::{Process, Stdout},
+    process::{Process, Silent, Stdout},
     *,
 };
 use crate::{
@@ -614,7 +614,7 @@ async fn activation_output_reaches_the_log_in_order() {
     let mut feed = Feed::new(&mut writer);
     let exit = Process::spawn(command)
         .unwrap()
-        .finish(&mut feed, Stdout::Log)
+        .finish(&mut feed, Stdout::Log, None)
         .await
         .unwrap();
 
@@ -654,7 +654,7 @@ async fn stopping_a_process_kills_everything_it_started() {
     let process = Process::spawn(command).unwrap();
 
     let mut feed = Feed::new(&mut writer);
-    let running = process.finish(&mut feed, Stdout::Capture);
+    let running = process.finish(&mut feed, Stdout::Capture, None);
     let stopped = tokio::time::timeout(Duration::from_millis(500), running).await;
     assert!(stopped.is_err(), "the shell waits on its sleep");
 
@@ -690,7 +690,7 @@ async fn a_process_is_done_when_it_exits_even_if_its_children_hold_the_output() 
         Duration::from_secs(5),
         Process::spawn(command)
             .unwrap()
-            .finish(&mut feed, Stdout::Capture),
+            .finish(&mut feed, Stdout::Capture, None),
     )
     .await
     .expect("finished while the sleep holds stdout")
@@ -698,6 +698,30 @@ async fn a_process_is_done_when_it_exits_even_if_its_children_hold_the_output() 
 
     assert!(exit.status.success());
     assert_eq!(exit.stdout, b"started\n");
+}
+
+#[tokio::test]
+async fn a_process_that_falls_silent_is_stopped_and_one_that_talks_is_not() {
+    let (_state, dir) = job(&spec(git(None), Action::Build));
+    let mut writer = dir.log().writer().unwrap().unwrap();
+    let limit = Duration::from_secs(1);
+    let mut run = async |script: &str| {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", script]);
+        Process::spawn(command)
+            .unwrap()
+            .finish(&mut Feed::new(&mut writer), Stdout::Capture, Some(limit))
+            .await
+    };
+
+    let talks = "for i in 1 2 3 4 5 6 7; do echo $i >&2; sleep 0.2; done; echo done";
+    assert_eq!(run(talks).await.unwrap().stdout, b"done\n");
+
+    let begun = std::time::Instant::now();
+    let error = run("echo building; exec sleep 30").await.err().unwrap();
+    assert_eq!(error.downcast_ref(), Some(&Silent(limit)));
+    assert_eq!(error.to_string(), "stopped after 1s without any output");
+    assert!(begun.elapsed() < Duration::from_secs(10));
 }
 
 #[test]

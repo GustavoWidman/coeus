@@ -1,5 +1,5 @@
 use std::{
-    io,
+    fmt, io,
     process::{ExitStatus, Stdio},
     time::Duration,
 };
@@ -57,8 +57,15 @@ impl Process {
         Ok(Self { child, group })
     }
 
-    /// feeds the output to `feed` line by line until the process exits
-    pub async fn finish(mut self, feed: &mut Feed<'_>, stdout: Stdout) -> Result<Exit> {
+    /// feeds the output to `feed` line by line until the process exits. one
+    /// that writes nothing for as long as `silence` is stopped and answers with
+    /// [Silent].
+    pub async fn finish(
+        mut self,
+        feed: &mut Feed<'_>,
+        stdout: Stdout,
+        silence: Option<Duration>,
+    ) -> Result<Exit> {
         let (Some(out), Some(err)) = (self.child.stdout.take(), self.child.stderr.take()) else {
             return Err(eyre!("the process has no output pipes"));
         };
@@ -68,22 +75,27 @@ impl Process {
         let mut flush = time::interval(Self::FLUSH);
         let mut status = None;
         let mut linger = None;
+        let mut heard = time::Instant::now();
 
         while out.open || err.open {
             tokio::select! {
                 line = err.next(), if err.open => {
+                    heard = time::Instant::now();
                     if let Some(line) = line? {
                         feed.line(&line)?;
                     }
                 }
-                line = out.next(), if out.open => match (line?, stdout) {
-                    (Some(line), Stdout::Capture) => {
-                        captured.extend_from_slice(line.as_bytes());
-                        captured.push(b'\n');
+                line = out.next(), if out.open => {
+                    heard = time::Instant::now();
+                    match (line?, stdout) {
+                        (Some(line), Stdout::Capture) => {
+                            captured.extend_from_slice(line.as_bytes());
+                            captured.push(b'\n');
+                        }
+                        (Some(line), Stdout::Log) => feed.line(&line)?,
+                        (None, _) => {}
                     }
-                    (Some(line), Stdout::Log) => feed.line(&line)?,
-                    (None, _) => {}
-                },
+                }
                 exit = self.child.wait(), if status.is_none() => {
                     status = Some(exit?);
                     linger = Some(time::Instant::now() + Self::LINGER);
@@ -93,6 +105,9 @@ impl Process {
                     // something the process started may hold its pipes open
                     if linger.is_some_and(|until| time::Instant::now() >= until) {
                         break;
+                    }
+                    if let Some(limit) = silence.filter(|&limit| heard.elapsed() >= limit) {
+                        return Err(Silent(limit).into());
                     }
                 }
             }
@@ -119,6 +134,19 @@ impl Drop for Process {
         }
     }
 }
+
+/// a process that wrote nothing for this long
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Silent(pub Duration);
+
+impl fmt::Display for Silent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let limit = humantime_serde::re::humantime::format_duration(self.0);
+        write!(f, "stopped after {limit} without any output")
+    }
+}
+
+impl std::error::Error for Silent {}
 
 pub struct Exit {
     pub status: ExitStatus,

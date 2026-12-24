@@ -302,6 +302,8 @@ each job is a directory under `/var/lib/coeus/jobs` holding its order, an append
 
 one job runs at a time, and at most one deployment and one build wait behind it, the deployment first. a newer order replaces the waiting one of its kind, so ordering a `--build` never costs you a deployment. `--now` replaces a job that hasn't started activating. a `coeusd` that starts up finishes the bookkeeping of whatever it finds on disk.
 
+nix sometimes hangs without a word, and a job that never ends would block every deployment after it. so when a nix command prints nothing for two hours, the runner stops it, the job fails with what nix said last, and the next one starts.
+
 ## the protocol
 
 `coeus` and `coeusd` talk over tcp encrypted with noise (`NNpsk0_25519_ChaChaPoly_BLAKE2s`) under the fleet's pre-shared key. packets are postcard-encoded and numbered by `#[packet_enum]`; every connection starts with a hello that names the machine and checks both ends speak the same protocol version.
