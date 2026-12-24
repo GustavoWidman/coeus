@@ -179,7 +179,8 @@ fn the_installers_nix_custom_conf_goes_aside_too() {
     );
 }
 
-/// `call` run here with `stdin` written to it
+/// `call` run here with `stdin` written to it. like the caller of a real one,
+/// it doesn't mind a script that gives up before it reads.
 fn run_with(call: &Call, scratch: &Path, stdin: &[u8]) -> std::process::Output {
     use std::{io::Write, process::Stdio};
 
@@ -191,7 +192,7 @@ fn run_with(call: &Call, scratch: &Path, stdin: &[u8]) -> std::process::Output {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child.stdin.take().unwrap().write_all(stdin).unwrap();
+    let _ = child.stdin.take().unwrap().write_all(stdin);
     child.wait_with_output().unwrap()
 }
 
