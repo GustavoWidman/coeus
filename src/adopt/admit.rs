@@ -98,6 +98,7 @@ pub async fn revive(dir: &JobDir, current: Option<&StorePath>) -> Result<Revival
 
     let observed = Observed {
         id: dir.id(),
+        action: view.summary.action,
         state: view.summary.state,
         held: dir.log().is_held()?,
         stop: dir.stop_request()?,

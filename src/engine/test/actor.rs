@@ -110,6 +110,36 @@ async fn the_newest_order_replaces_the_waiting_one_and_duplicates_are_recognized
 }
 
 #[tokio::test]
+async fn a_build_waits_behind_a_deployment_instead_of_replacing_it() {
+    let first = Harness::start(tempfile::tempdir().unwrap()).await;
+    for id in 1..=3 {
+        let mut order = order(id);
+        if id == 3 {
+            order.action = Action::Build;
+        }
+        first.engine.deploy(order).await.unwrap().unwrap();
+    }
+
+    let view = first.until(|view| view.next.is_some()).await;
+    assert_eq!(view.next.as_ref().unwrap().id, JobId(2));
+    assert_eq!(finished(&view, 2), None);
+    // the view names one waiting job, and the other is still to be found
+    let (build, _) = first.engine.locate(JobSelector::Id(JobId(3))).unwrap();
+    assert_eq!(build.state, JobState::Queued);
+    assert!(first.engine.locate(JobSelector::Id(JobId(4))).is_none());
+
+    // both outlive the daemon
+    first.shutdown.cancel();
+    let second = Harness::start_with(first.state, first.release.clone()).await;
+    for id in 1..=3 {
+        second.release.notify_one();
+        let view = second.until(|view| finished(view, id).is_some()).await;
+        assert_eq!(finished(&view, id), Some(Outcome::Succeeded));
+    }
+    second.shutdown.cancel();
+}
+
+#[tokio::test]
 async fn cancels_waiting_and_running_jobs() {
     let harness = Harness::start(tempfile::tempdir().unwrap()).await;
     harness.engine.deploy(order(1)).await.unwrap().unwrap();

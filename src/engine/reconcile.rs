@@ -1,5 +1,6 @@
+use super::lane::Waiting;
 use crate::{
-    common::model::{JobId, JobState, Outcome, StorePath},
+    common::model::{Action, JobId, JobState, Outcome, StorePath},
     job::StopRequest,
 };
 
@@ -7,6 +8,7 @@ use crate::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Observed {
     pub id: JobId,
+    pub action: Action,
     pub state: JobState,
     /// a live runner holds the job's log
     pub held: bool,
@@ -19,7 +21,7 @@ pub struct Observed {
 pub struct Plan {
     /// the job that runs, and whether its runner has to be started again
     pub running: Option<(JobId, Resume)>,
-    pub next: Option<JobId>,
+    pub waiting: Waiting,
     /// jobs to finish, with the outcome to record
     pub close: Vec<(JobId, Outcome)>,
 }
@@ -39,13 +41,14 @@ impl Plan {
     /// what it built.
     pub fn reconcile(jobs: Vec<Observed>, current: Option<&StorePath>) -> Self {
         let mut plan = Self::default();
-        let mut pending = Vec::new();
 
         for job in jobs {
             let phase = match &job.state {
                 JobState::Finished(_) => continue,
                 JobState::Queued => {
-                    pending.push(job.id);
+                    if let Some(older) = plan.waiting.put(job.id, job.action) {
+                        plan.close.push((older, Outcome::Superseded { by: job.id }));
+                    }
                     continue;
                 }
                 JobState::Running { phase } => *phase,
@@ -73,17 +76,11 @@ impl Plan {
             }
         }
 
-        let newest = pending.pop();
-        for older in pending {
-            if let Some(by) = newest {
-                plan.close.push((older, Outcome::Superseded { by }));
-            }
-        }
-
-        match (plan.running, newest) {
-            (None, Some(newest)) => plan.running = Some((newest, Resume::Spawn)),
-            (Some(_), newest) => plan.next = newest,
-            (None, None) => {}
+        if plan.running.is_none()
+            && let Some(first) = plan.waiting.first()
+        {
+            plan.waiting.remove(first);
+            plan.running = Some((first, Resume::Spawn));
         }
 
         plan

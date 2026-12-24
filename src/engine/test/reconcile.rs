@@ -1,5 +1,5 @@
 use crate::{
-    common::model::{JobId, JobState, Outcome, Phase, StorePath},
+    common::model::{Action, JobId, JobState, Outcome, Phase, StorePath},
     engine::reconcile::{Observed, Plan, Resume},
     job::StopRequest,
 };
@@ -10,6 +10,7 @@ const OTHER: &str = "/nix/store/9rfvhi1nqszqmny102jqxp2vmb6n0mk7-nixos-system-la
 fn running(id: u64, phase: Phase, held: bool) -> Observed {
     Observed {
         id: JobId(id),
+        action: Action::Switch,
         state: JobState::Running { phase },
         held,
         stop: None,
@@ -17,9 +18,10 @@ fn running(id: u64, phase: Phase, held: bool) -> Observed {
     }
 }
 
-fn queued(id: u64) -> Observed {
+fn queued(id: u64, action: Action) -> Observed {
     Observed {
         id: JobId(id),
+        action,
         state: JobState::Queued,
         held: false,
         stop: None,
@@ -65,7 +67,7 @@ fn a_stop_request_closes_a_dead_runner_as_requested() {
     let mut job = running(1, Phase::Building, false);
     job.stop = Some(StopRequest::Superseded { by: JobId(2) });
 
-    let plan = Plan::reconcile(vec![job, queued(2)], None);
+    let plan = Plan::reconcile(vec![job, queued(2, Action::Switch)], None);
     assert_eq!(
         plan.close,
         [(JobId(1), Outcome::Superseded { by: JobId(2) })]
@@ -76,14 +78,35 @@ fn a_stop_request_closes_a_dead_runner_as_requested() {
 #[test]
 fn only_the_newest_queued_job_survives() {
     let plan = Plan::reconcile(
-        vec![running(1, Phase::Building, true), queued(2), queued(3)],
+        vec![
+            running(1, Phase::Building, true),
+            queued(2, Action::Switch),
+            queued(3, Action::Switch),
+        ],
         None,
     );
 
     assert_eq!(plan.running, Some((JobId(1), Resume::Follow)));
-    assert_eq!(plan.next, Some(JobId(3)));
+    assert_eq!(plan.waiting.first(), Some(JobId(3)));
     assert_eq!(
         plan.close,
         [(JobId(2), Outcome::Superseded { by: JobId(3) })]
+    );
+}
+
+#[test]
+fn a_queued_build_outlives_no_deployment_nor_the_other_way_around() {
+    let queue = vec![
+        queued(1, Action::Build),
+        queued(2, Action::Switch),
+        queued(3, Action::Build),
+    ];
+    let plan = Plan::reconcile(queue, None);
+
+    assert_eq!(plan.running, Some((JobId(2), Resume::Spawn)));
+    assert_eq!(plan.waiting.first(), Some(JobId(3)));
+    assert_eq!(
+        plan.close,
+        [(JobId(1), Outcome::Superseded { by: JobId(3) })]
     );
 }
