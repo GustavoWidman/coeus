@@ -53,6 +53,7 @@ pub(super) struct Actor<H: Host> {
     store: JobStore,
     lane: Lane,
     running: Option<Running>,
+    /// the first of the waiting jobs
     next: Option<JobSummary>,
     /// finished jobs, newest first
     recent: VecDeque<JobSummary>,
@@ -110,6 +111,7 @@ impl<H: Host> Actor<H> {
                 JobState::Finished(_) => recent.push_front(view.summary),
                 state => observed.push(Observed {
                     id,
+                    action: view.summary.action,
                     state: state.clone(),
                     held: dir.log().is_held()?,
                     stop: dir.stop_request()?,
@@ -253,23 +255,19 @@ impl<H: Host> Actor<H> {
 
         let spec = JobSpec::admit(id, order, self.host.info(), &self.settings);
         let now = spec.order.now;
-        let dir = match self.store.create(&spec) {
-            Ok(dir) => dir,
-            Err(error) => {
-                error!("failed to record job {id}: {error}");
-                return Err(Rejection::Restarting);
-            }
-        };
+        if let Err(error) = self.store.create(&spec) {
+            error!("failed to record job {id}: {error}");
+            return Err(Rejection::Restarting);
+        }
 
         self.orders.push_front((spec.order.id, id));
         self.orders
             .truncate(self.settings.history.max(Self::RECENT));
 
         let running_phase = self.running.as_ref().and_then(Running::phase);
-        let admitted = self.lane.admit(id, now, running_phase);
+        let admitted = self.lane.admit(id, spec.order.action, now, running_phase);
 
         if let Some(replaced) = admitted.replaced {
-            self.next = None;
             self.close(replaced, Outcome::Superseded { by: id });
         }
 
@@ -279,7 +277,7 @@ impl<H: Host> Actor<H> {
 
         match admitted.start {
             Some(job) => self.start(job).await,
-            None => self.next = dir.queued().ok().map(|view| view.summary),
+            None => self.refresh_next(),
         }
 
         info!("admitted job {id} ({:?})", admitted.placement);
@@ -338,7 +336,7 @@ impl<H: Host> Actor<H> {
     fn cancel(&mut self, selector: JobSelector) -> CancelReport {
         let target = match selector {
             JobSelector::Id(id) => Some(id),
-            JobSelector::Current => self.lane.running().or(self.lane.next()),
+            JobSelector::Current => self.lane.running().or(self.lane.waiting().first()),
         };
 
         let Some(job) = target else {
@@ -346,7 +344,7 @@ impl<H: Host> Actor<H> {
         };
 
         if self.lane.withdraw(job) {
-            self.next = None;
+            self.refresh_next();
             self.close(job, Outcome::Cancelled);
             return CancelReport::Withdrawn(job);
         }
@@ -421,9 +419,19 @@ impl<H: Host> Actor<H> {
         self.running = None;
         self.close(job, Outcome::Failed(Failure::new(phase, message)));
         if let Some(next) = self.lane.finish(job) {
-            self.next = None;
+            self.refresh_next();
             Box::pin(self.start(next)).await;
         }
+    }
+
+    /// shows the job that now is first in line
+    fn refresh_next(&mut self) {
+        self.next = self
+            .lane
+            .waiting()
+            .first()
+            .and_then(|job| self.store.dir(job).queued().ok())
+            .map(|view| view.summary);
     }
 
     /// records an outcome for a job no runner holds
@@ -448,16 +456,15 @@ impl<H: Host> Actor<H> {
         }
 
         if let Some((job, resume)) = plan.running {
-            self.lane.admit(job, false, None);
+            self.lane = Lane::Busy {
+                running: job,
+                waiting: plan.waiting,
+            };
+            self.refresh_next();
             match resume {
                 Resume::Follow => self.running = Some(Running::open(self.store.dir(job)).await?),
                 Resume::Spawn => self.start(job).await,
             }
-        }
-
-        if let Some(next) = plan.next {
-            self.lane.admit(next, false, None);
-            self.next = self.store.dir(next).queued().ok().map(|view| view.summary);
         }
 
         Ok(())
@@ -544,13 +551,14 @@ impl<H: Host> Actor<H> {
 
         self.refresh_facts().await;
 
-        let finished = |id: JobId| id <= job;
+        let waiting = self.lane.waiting();
+        let finished = |id: JobId| id <= job && !waiting.holds(id);
         if let Err(error) = self.store.prune(self.settings.history, finished) {
             warn!("failed to prune old jobs: {error}");
         }
 
         if let Some(next) = self.lane.finish(job) {
-            self.next = None;
+            self.refresh_next();
             self.start(next).await;
         }
     }

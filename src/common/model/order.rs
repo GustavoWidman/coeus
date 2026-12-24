@@ -23,6 +23,11 @@ impl Action {
         matches!(self, Self::Switch | Self::Test)
     }
 
+    /// whether the machine ends up different, now or after a reboot
+    pub const fn deploys(self) -> bool {
+        !matches!(self, Self::Build)
+    }
+
     /// whether the system profile gets a new generation
     pub const fn sets_profile(self) -> bool {
         matches!(self, Self::Switch | Self::Boot)

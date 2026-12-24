@@ -300,7 +300,7 @@ each job is a directory under `/var/lib/coeus/jobs` holding its order, an append
 5. switches, with `switch-to-configuration` on nixos or nix-darwin's `activate`,
 6. checks the machine is still reachable, and switches back if it isn't.
 
-a newer order replaces one that is still waiting, `--now` replaces one that hasn't started activating, and a `coeusd` that starts up finishes the bookkeeping of whatever it finds on disk.
+one job runs at a time, and at most one deployment and one build wait behind it, the deployment first. a newer order replaces the waiting one of its kind, so ordering a `--build` never costs you a deployment. `--now` replaces a job that hasn't started activating. a `coeusd` that starts up finishes the bookkeeping of whatever it finds on disk.
 
 ## the protocol
 

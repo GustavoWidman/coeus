@@ -94,7 +94,12 @@ impl<H: Host> EngineHandle<H> {
         drop(view);
 
         let summary = summary.or_else(|| match job {
-            JobSelector::Id(id) => self.store.dir(id).summary().ok().flatten(),
+            // a job that is second in line is in no view yet
+            JobSelector::Id(id) => {
+                let dir = self.store.dir(id);
+                let waiting = || dir.queued().ok().map(|view| view.summary);
+                dir.summary().ok().flatten().or_else(waiting)
+            }
             JobSelector::Current => None,
         })?;
         let dir = self.store.dir(summary.id);
