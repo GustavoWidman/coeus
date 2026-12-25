@@ -1,17 +1,19 @@
 import { describe, expect, test } from 'vitest';
-import { card, deployment, finished, host, job, progress, T } from '#lib/test/cards.ts';
+import { card, commit, deployment, finished, host, job, progress, T, vitals } from '#lib/test/cards.ts';
 import type { FleetEvent, Hostname, OrderId } from '#lib/wire/types.ts';
 import { Fleet } from './fleet.svelte.ts';
 
 const snapshot = (over: Partial<Extract<FleetEvent, { kind: 'snapshot' }>> = {}): FleetEvent => ({
 	kind: 'snapshot',
-	schema: 1,
+	schema: 2,
 	build: '',
 	served_by: host('lab'),
 	viewer: { login: 'gustavo@github', device: 'iphone', expires_at: T },
 	machines: [card('altar'), card('lab', { running: job() })],
 	progress: [progress()],
+	vitals: [vitals('lab')],
 	deployments: [deployment()],
+	commits: [commit('2cbe6da', 'lab: move the llm router')],
 	...over
 });
 
@@ -24,44 +26,30 @@ describe('Fleet', () => {
 		expect(f.machines.map((m) => m.host)).toEqual(['altar', 'lab']);
 	});
 
-	test('replaces a machine in place and notes the jobs that reached its history', () => {
+	test('replaces a machine in place and leaves the others as they are', () => {
 		const f = new Fleet();
 		f.apply([snapshot()]);
 		const altar = f.machine('altar');
-		f.apply([
-			{
-				kind: 'machine',
-				machine: card('lab', {
-					recent: [finished(61, { kind: 'succeeded' }, T), ...card('lab').state!.recent]
-				})
-			}
-		]);
+		const lab = card('lab', { recent: [finished(61, { kind: 'succeeded' }, T)] });
+		f.apply([{ kind: 'machine', machine: lab }]);
 		expect(f.machines.map((m) => m.host)).toEqual(['altar', 'lab']);
 		expect(f.machine('altar')).toBe(altar);
-		expect(f.landed.map((l) => [l.host, l.job])).toEqual([['lab', 61]]);
+		expect(f.machine('lab')).toBe(lab);
 	});
 
-	test('tells what moves things on screen from numbers changing in place', () => {
+	test('keeps the last vitals of each machine and the commits it is told', () => {
 		const f = new Fleet();
-		f.apply([snapshot()]);
-		const numbers = progress({ builds: { done: 200, expected: 388, running: 4, failed: 0 } });
-		expect(f.structural({ kind: 'progress', progress: numbers })).toBe(false);
-		const churn = progress({ active: ['rustc-1.84.0'] });
-		expect(f.structural({ kind: 'progress', progress: churn })).toBe(true);
-		expect(f.structural({ kind: 'progress', progress: progress({ job: 62 }) })).toBe(true);
-		expect(f.structural({ kind: 'machine', machine: card('altar') })).toBe(true);
-	});
-
-	test('beats for a change to a machine or a deployment, not for a build at work', () => {
-		const f = new Fleet();
-		f.apply([snapshot()]);
-		const beat = f.beat;
-		f.apply([{ kind: 'progress', progress: progress({ active: ['rustc-1.84.0'] }) }]);
-		expect(f.beat).toBe(beat);
-		f.apply([{ kind: 'machine', machine: card('altar', { pending_boot: true }) }]);
-		expect(f.beat).toBe(beat + 1);
-		f.apply([{ kind: 'deployment', deployment: deployment({ settled_at: T }) }]);
-		expect(f.beat).toBe(beat + 2);
+		f.apply([snapshot(), { kind: 'vitals', vitals: vitals('altar', { cpu: 0.9 }) }]);
+		expect(f.vitals[host('lab')]?.cpu).toBe(0.46);
+		expect(f.vitals[host('altar')]?.cpu).toBe(0.9);
+		f.apply([{ kind: 'commits', commits: [commit('91f0e2a', 'zfs: pin 2.2.7')] }]);
+		expect([...f.commits.keys()]).toEqual(['91f0e2a']);
+		const known = f.commits;
+		f.learn([commit('91f0e2a', 'zfs: pin 2.2.7')]);
+		expect(f.commits).toBe(known);
+		f.learn([commit('c41aa90', 'flake: update inputs')]);
+		expect(f.commits.get('91f0e2a')?.subject).toBe('zfs: pin 2.2.7');
+		expect(f.commits.get('c41aa90')?.subject).toBe('flake: update inputs');
 	});
 
 	test('clears progress, and keeps deployments newest first', () => {
