@@ -113,13 +113,21 @@ export const device = {
 	/** resolves once a session is kept */
 	signedIn: () => new Promise<void>((ok) => waiting.push(ok)),
 
-	/** marks the session as one the server no longer takes; the key pair stays */
-	async end() {
-		const stored = await current;
-		if (!stored?.session || stored.session.ended) return;
+	/**
+	 * The server no longer takes the session with this token. Another window may have kept a
+	 * newer one since, which this one goes on with, or else the session is marked as ended; the
+	 * key pair stays. True if there is a session to go on with.
+	 */
+	async end(token: string | undefined): Promise<boolean> {
+		const [mine, kept] = [await current, await read()];
+		const stored = (kept?.session?.iat ?? 0) > (mine?.session?.iat ?? 0) ? kept : mine;
+		current = Promise.resolve(stored);
+		if (!stored?.session || stored.session.ended) return false;
+		if (stored.session.token !== token) return true;
 		const next = { ...stored, session: { ...stored.session, ended: true } };
 		current = Promise.resolve(next);
 		await write(next);
+		return false;
 	},
 
 	/** the headers a request to `path` needs, or none before signing in */

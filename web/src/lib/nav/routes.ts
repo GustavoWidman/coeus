@@ -58,6 +58,10 @@ export function href(route: Route): string {
 	}
 }
 
+/** what a screen is about, which stays the same as it goes from one of its lines to another */
+export const about = (route: Route) =>
+	href(route.screen === 'job' ? { ...route, line: undefined } : route);
+
 /** what a way back to a screen is called */
 export function name(route: Route): string {
 	switch (route.screen) {

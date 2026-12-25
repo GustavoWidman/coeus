@@ -6,7 +6,7 @@
  */
 import { tick } from 'svelte';
 import { reduced } from '#lib/motion/reduced.ts';
-import { href, name, parent, parse, type Route, type Screen } from './routes.ts';
+import { about, href, name, parent, parse, type Route, type Screen } from './routes.ts';
 
 interface Entry {
 	key: string;
@@ -49,9 +49,12 @@ async function show(next: Route, state: Entry, move: Move, drawn = false) {
 	if (mine !== moves) return;
 
 	const draw = async () => {
+		const same = about(route) === about(next);
 		route = next;
 		at = state;
 		await tick();
+		// the screen goes to another of its own lines by itself
+		if (same && move !== 'back') return;
 		scrollTo({ top: move === 'back' ? (scrolled.get(state.key) ?? 0) : 0, behavior: 'instant' });
 	};
 	const slides = (move === 'push' || move === 'back') && phone.matches && !drawn && !reduced();
@@ -62,7 +65,17 @@ async function show(next: Route, state: Entry, move: Move, drawn = false) {
 	if (mine === moves) delete document.documentElement.dataset.move;
 }
 
+/** the one screen there is while the others would have nothing to show */
+let only: Route | null = null;
+
+/** keeps the app at one screen, whatever asks for another, until told `null` */
+export function confine(to: Route | null) {
+	only = to;
+	if (to) go(to);
+}
+
 export function go(next: Route, { replace = false }: { replace?: boolean } = {}) {
+	if (only) [next, replace] = [only, true];
 	const path = href(next);
 	if (path === location.pathname + location.hash) {
 		scrollTo({ top: 0, behavior: reduced() ? 'instant' : 'smooth' });
@@ -96,6 +109,7 @@ addEventListener('popstate', (event) => {
 	const move = state.depth < at.depth ? 'back' : 'push';
 	const swiped = (event as PopStateEvent & { hasUAVisualTransition?: boolean })
 		.hasUAVisualTransition;
+	if (only) history.replaceState(state, '', href(only));
 	const next = here() ?? FLEET;
 	void show(next, state, parent(move === 'back' ? route : next) ? move : 'swap', swiped);
 });

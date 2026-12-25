@@ -95,6 +95,69 @@ test('a session the server stops taking ends on the sign-in page', async ({ page
 	await expect(page.getByRole('status')).toContainText('not on the tailnet yet');
 });
 
+/** the stream closes while the page hides and is asked for anew as it shows */
+const lookAway = (page: Page) =>
+	page.evaluate(() => {
+		const hide = (hidden: boolean) => {
+			Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+			document.dispatchEvent(new Event('visibilitychange'));
+		};
+		hide(true);
+		setTimeout(() => hide(false), 100);
+	});
+
+test('without a session there is no way back to the screens it opened', async ({ page, fleet }) => {
+	const ended = page.getByRole('heading', { name: 'Your session ended' });
+	await signIn(page, fleet.base);
+	await page.getByRole('button', { name: 'open the fleet' }).click();
+	await fleetShown(page);
+	await page.locator('a[href="/deployments"]').first().click();
+	await expect(page).toHaveURL(/\/deployments$/);
+	await page.route('**/auth/ping', (r) => r.abort('connectionrefused'));
+	await page.route('**/api/stream', (r) => r.fulfill({ status: 401, body: '' }));
+	await lookAway(page);
+	await expect(ended).toBeVisible();
+	await page.evaluate(() => history.back());
+	await page.waitForTimeout(500);
+	await expect(page).toHaveURL(/\/signin$/);
+	await expect(ended).toBeVisible();
+	await page.unroute('**/auth/ping');
+	await page.unroute('**/api/stream');
+	await expect(page.locator('h1')).toHaveText('Signed in', { timeout: 10_000 });
+	await page.getByRole('button', { name: 'open the fleet' }).click();
+	await fleetShown(page);
+});
+
+test('a window goes on with the session another one has renewed', async ({ page, fleet }) => {
+	await signIn(page, fleet.base);
+	await page.getByRole('button', { name: 'open the fleet' }).click();
+	await fleetShown(page);
+	const [old, renewed] = await page.evaluate(async () => {
+		const db = await new Promise<IDBDatabase>((ok) => {
+			const r = indexedDB.open('coeus-device', 1);
+			r.onsuccess = () => ok(r.result);
+		});
+		const store = () => db.transaction('coeus-device', 'readwrite').objectStore('coeus-device');
+		const stored = await new Promise<Stored>((ok) => {
+			const r = store().get('this');
+			r.onsuccess = () => ok(r.result);
+		});
+		const old = stored.session!.token;
+		stored.session!.iat += 1000;
+		stored.session!.token = 'v1.renewed.elsewhere';
+		await new Promise((ok) => (store().put(stored, 'this').onsuccess = ok));
+		return [old, stored.session!.token];
+	});
+	const asked: string[] = [];
+	await page.route('**/api/stream', (r) => {
+		asked.push(r.request().headers().authorization);
+		return r.fulfill({ status: asked.length === 1 ? 401 : 503, body: '' });
+	});
+	await lookAway(page);
+	await expect.poll(() => asked.slice(0, 2)).toEqual([`Coeus ${old}`, `Coeus ${renewed}`]);
+	await fleetShown(page);
+});
+
 test('a device the tailnet policy keeps out is told so, and asks again only when told to', async ({
 	page,
 	fleet
