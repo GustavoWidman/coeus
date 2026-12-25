@@ -3,26 +3,26 @@
 //! left. times count from the moment the timeline starts, so they are
 //! negative.
 
-use std::sync::{LazyLock, OnceLock};
+use std::{
+    collections::BTreeMap,
+    sync::{LazyLock, OnceLock},
+};
 
 use sha2::{Digest, Sha256};
 
 use super::{
+    build::{self, Flaw},
     flake::{Flake, System, commit, moment},
     log::Log,
-    nix::{Derivation, Realise},
-    packages::{self, Amount, failed_tests, unknown_kernel},
+    nix::Realise,
+    packages::Amount,
     rng::Rng,
     runner,
     story::{MACHINES, ORDERS},
 };
-use crate::{
-    common::model::{
-        Action, AttachFrame, ClosureDiff, Failure, Generation, JobEvent, JobId, JobState,
-        JobSummary, OrderId, Origin, Outcome, Phase, Platform, Progress, Source, StorePath,
-        Timestamp,
-    },
-    nix::LogFold,
+use crate::common::model::{
+    Action, ClosureDiff, Failure, Generation, JobEvent, JobId, JobState, JobSummary, OrderId,
+    Origin, Outcome, Phase, Platform, Progress, Source, StorePath, Timestamp,
 };
 
 const SECOND: f64 = 1_000.0;
@@ -45,9 +45,9 @@ pub struct Shelf {
     pub jobs: Vec<Ran>,
     /// newest first
     pub generations: Vec<Generation>,
-    pub system: System,
-    /// what it runs, which is not `system` until a boot
-    pub current: StorePath,
+    /// the system of each generation
+    pub systems: BTreeMap<u32, System>,
+    /// what it was last ordered, which it does not run until a boot
     pub deployed: Source,
     pub booted_at: i64,
 }
@@ -75,10 +75,9 @@ enum Ending {
     Cancelled,
     Interrupted,
     Superseded,
-    /// evaluation, the build of a package, or a unit fails
-    NoInput,
-    NoTests,
-    NoKernel,
+    /// the system cannot be built
+    Broken(Flaw),
+    /// a unit fails
     NoGreeter,
     NoDaemon,
 }
@@ -91,9 +90,9 @@ impl Ending {
             "cancelled" => Self::Cancelled,
             "interrupted" => Self::Interrupted,
             "superseded" => Self::Superseded,
-            "failed coeus" => Self::NoInput,
-            "failed pgspecial" => Self::NoTests,
-            "failed zfs" => Self::NoKernel,
+            "failed coeus" => Self::Broken(Flaw::Input),
+            "failed pgspecial" => Self::Broken(Flaw::Tests),
+            "failed zfs" => Self::Broken(Flaw::Module),
             "rolled back greetd" => Self::NoGreeter,
             "rolled back coeusd" => Self::NoDaemon,
             _ => panic!("no job ends like {text}"),
@@ -163,7 +162,7 @@ impl Past {
         let machines = walks
             .into_iter()
             .enumerate()
-            .map(|(at, walk)| walk.shelve(at))
+            .map(|(at, walk)| walk.shelve(&flake, at))
             .collect();
         Self { flake, machines }
     }
@@ -251,7 +250,10 @@ impl Walk {
             Some(earlier) => self.made[earlier].0.clone(),
             None => flake.system(host, &source, ordered),
         };
-        let evaluated = !matches!(item.ending, Ending::Superseded | Ending::NoInput);
+        let evaluated = !matches!(
+            item.ending,
+            Ending::Superseded | Ending::Broken(Flaw::Input)
+        );
         let waited = item.ending == Ending::Superseded;
         let (diff, pin) = (self.system.diff(&system), system.pin);
 
@@ -313,7 +315,7 @@ impl Walk {
     }
 
     /// numbers the jobs and generations back from the machine's last ones
-    fn shelve(mut self, host: usize) -> Shelf {
+    fn shelve(mut self, flake: &Flake, host: usize) -> Shelf {
         let machine = &MACHINES[host];
         let first = machine.generation + 1 - self.made.len() as u32;
         let known = self.jobs.len() as u64;
@@ -372,15 +374,17 @@ impl Walk {
                 booted: machine.platform == Platform::NixOs && at_boot == Some(at),
             });
         }
+        let old = generations[..OLDER as usize].iter();
+        let old = old.map(|old| (old.number, flake.older(host, old.toplevel.clone())));
+        let made = self.made.into_iter().map(|(system, _)| system);
+        let systems = old.chain((first..).zip(made)).collect();
         generations.reverse();
         self.jobs.reverse();
 
-        let running = current.map(|at| &self.made[at].0.toplevel);
         Shelf {
-            current: running.unwrap_or(&self.system.toplevel).clone(),
             jobs: self.jobs,
             generations,
-            system: self.system,
+            systems,
             deployed: self.deployed,
             booted_at,
         }
@@ -422,10 +426,7 @@ impl Ran {
             Ending::Cancelled => Outcome::Cancelled,
             Ending::Interrupted => Outcome::Interrupted,
             Ending::Superseded => panic!("only the next job tells what took its place"),
-            Ending::NoInput => Outcome::Failed(fold(&self.write()).failure(Phase::Evaluating)),
-            Ending::NoTests | Ending::NoKernel => {
-                Outcome::Failed(fold(&self.write()).failure(Phase::Building))
-            }
+            Ending::Broken(flaw) => Outcome::Failed(self.write().fold().failure(flaw.shows_in())),
             Ending::NoGreeter => {
                 let mut log = Log::default();
                 let platform = MACHINES[self.host].platform;
@@ -433,7 +434,7 @@ impl Ran {
                 Outcome::RolledBack(Failure {
                     phase: Phase::Activating,
                     message: self.refusal(),
-                    tail: fold(&log).tail().map(str::to_owned).collect(),
+                    tail: log.fold().tail().map(str::to_owned).collect(),
                 })
             }
             Ending::NoDaemon => Outcome::RolledBack(Failure::new(Phase::Verifying, UNHEALTHY)),
@@ -475,7 +476,7 @@ impl Ran {
             runner::evaluate(&mut log, machine.name, machine.platform);
             now = pass(plan.evaluating);
         }
-        if self.ending == Ending::NoInput {
+        if self.ending == Ending::Broken(Flaw::Input) {
             runner::misses_input(&mut log, &mut rng, machine.name, machine.platform);
             return log;
         }
@@ -566,7 +567,7 @@ impl Ran {
         };
         let activates = self.summary.action != Action::Build;
         match self.ending {
-            Ending::NoInput | Ending::UpToDate => {
+            Ending::Broken(Flaw::Input) | Ending::UpToDate => {
                 plan.evaluating = (seconds - plan.preparing - plan.fetching).max(1.0);
                 return plan;
             }
@@ -607,61 +608,24 @@ impl Ran {
         };
         let machine = &MACHINES[self.host];
         let amount = self.amount(rng, seconds);
-        let changed = |change: &crate::common::model::PackageChange| {
-            let version = change.after.first()?;
-            Some(format!("{}-{version}", change.name))
-        };
-        let packages: Vec<String> = self.diff.changes.iter().filter_map(changed).collect();
-        let mut packages: Vec<&str> = packages.iter().map(String::as_str).collect();
+        let mut packages = build::packages(&self.diff);
         if packages.is_empty() && amount.lines > 1_000 {
-            packages = vec!["linux-6.12.7", "zfs-kernel-2.2.6-6.12.7", "systemd-256.8"];
+            packages = ["linux-6.12.7", "zfs-kernel-2.2.6-6.12.7", "systemd-256.8"]
+                .map(str::to_owned)
+                .into();
         }
-        let broken = match self.ending {
-            Ending::NoTests => Some((
-                "python3.12-pgspecial-2.1.3",
-                failed_tests(rng, machine.system),
-            )),
-            Ending::NoKernel => Some((
-                "zfs-kernel-2.2.7-6.13",
-                unknown_kernel(rng, "linux-zen-6.13"),
-            )),
+        let flaw = match self.ending {
+            Ending::Broken(flaw) => Some(flaw),
             _ => None,
         };
-        packages.retain(|name| {
-            broken
-                .as_ref()
-                .is_none_or(|(broken, _)| !broken.starts_with(name))
-        });
-
         let system = runner::joined(toplevel, drv);
-        let darwin = machine.platform == Platform::Darwin;
-        let mut todo = packages::todo(rng, amount, &packages, system, darwin);
-        let broken = broken.map(|(name, lines)| {
-            let broken = Derivation::new(rng, name, lines);
-            let between: &[&str] = match self.ending {
-                Ending::NoTests => &["python3.12-pgcli-4.1.0", "system-path"],
-                _ => &[
-                    "linux-zen-6.13-modules",
-                    "linux-zen-6.13-modules-shrunk",
-                    "initrd-linux-zen-6.13",
-                ],
-            };
-            let system = todo.joining.pop().expect("a system is joined last");
-            let named = |name: &&str| Derivation::new(rng, *name, Vec::new());
-            let mut needed: Vec<Derivation> = between.iter().map(named).collect();
-            needed.push(system);
-            todo.joining
-                .retain(|part| needed.iter().all(|other| other.name != part.name));
-            todo.joining.push(broken.clone());
-            todo.joining.extend(needed.iter().cloned());
-            (broken, needed)
-        });
+        let (todo, broken) = build::todo(rng, amount, &packages, system, machine, flaw);
 
         let (builds, paths) = (todo.builds() as f64, todo.paths.len() as f64);
         // where the work stood when it ended
         let reached = match self.ending {
             Ending::Succeeded | Ending::NoGreeter | Ending::NoDaemon => 1.0,
-            Ending::NoTests | Ending::NoKernel => 0.62,
+            Ending::Broken(_) => build::BREAKS_AT,
             _ => 0.45,
         };
         let mut nix = Realise::start(log, todo, Rng::of(toplevel.as_str()));
@@ -688,8 +652,8 @@ impl Ran {
         }
 
         let ended = at + (seconds * SECOND) as i64;
-        if let Some((broken, needed)) = broken {
-            let progress = nix.fail(log, &broken, &needed);
+        if let Some(broken) = broken {
+            let progress = nix.fail(log, &broken.derivation, &broken.needed);
             report(log, ended, &progress);
             return false;
         }
@@ -703,46 +667,15 @@ impl Ran {
 
     /// how much a system took to build that was built in `seconds`
     fn amount(&self, rng: &mut Rng, seconds: f64) -> Amount {
-        let changed = |names: &[&str]| {
-            let mut changes = self.diff.changes.iter();
-            changes.any(|change| names.contains(&change.name.as_str()))
-        };
-        let darwin = MACHINES[self.host].platform == Platform::Darwin;
-        // a kernel or a library everything links to moves most of a system
-        let whole = changed(&["linux", "linux-zen", "systemd", "openssl"]);
-        let some = changed(&["nix", "git", "curl", "python3.12-pgspecial"]);
-        let (builds, paths) = match (whole, some, darwin) {
-            (true, _, _) => ((190, 420), (700, 1_480)),
-            (_, true, true) => ((26, 58), (120, 260)),
-            (_, true, false) => ((120, 210), (240, 520)),
-            _ => ((7, 34), (0, 22)),
-        };
         // a kernel's own build prints a line for each file of it
         let long = seconds > 1_800.0 && self.summary.action != Action::Build;
-        let paths = rng.between(paths.0, paths.1) as usize;
-        Amount {
-            builds: rng.between(builds.0, builds.1) as usize,
-            paths,
-            bytes: (paths as f64 * rng.within(0.24, 0.52) * 1_048_576.0) as u64,
-            lines: match long {
-                true => 19_400,
-                false => (seconds * 1.6).clamp(14.0, 900.0) as usize,
-            },
-        }
+        let lines = match long {
+            true => 19_400,
+            false => (seconds * 1.6).clamp(14.0, 900.0) as usize,
+        };
+        let darwin = MACHINES[self.host].platform == Platform::Darwin;
+        build::amount(rng, &self.diff, darwin, lines)
     }
-}
-
-/// what a runner makes of what nix and other programs wrote to `log`
-fn fold(log: &Log) -> LogFold {
-    let mut fold = LogFold::new();
-    for frame in &log.frames {
-        if let AttachFrame::Nix(bytes) = frame {
-            for line in String::from_utf8_lossy(bytes).lines() {
-                fold.feed(line);
-            }
-        }
-    }
-    fold
 }
 
 const GREETER: &str = "greetd.service";
@@ -761,6 +694,17 @@ struct Plan {
 pub fn place(name: &str) -> usize {
     let machine = MACHINES.iter().position(|machine| machine.name == name);
     machine.unwrap_or_else(|| panic!("no machine {name}"))
+}
+
+/// `job` as of a timeline that starts at `base`, instead of at 0
+pub fn since(base: i64, job: &JobSummary) -> JobSummary {
+    let moved = |at: Timestamp| Timestamp(at.0 + base);
+    JobSummary {
+        ordered_at: moved(job.ordered_at),
+        started_at: job.started_at.map(moved),
+        finished_at: job.finished_at.map(moved),
+        ..job.clone()
+    }
 }
 
 /// what names the order a finished job is of: the run that placed it, the

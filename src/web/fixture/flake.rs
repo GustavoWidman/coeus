@@ -6,8 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use sha2::{Digest, Sha256};
 
 use super::{
+    build::Flaw,
     rng::Rng,
-    story::{COMMITS, MACHINES},
+    story::{COMMITS, MACHINES, MISNAMED, NO_MODULE, NO_TESTS},
 };
 use crate::{
     common::model::{
@@ -115,6 +116,43 @@ impl Flake {
             .unwrap_or_else(|| panic!("{rev} is no commit of the flake"))
     }
 
+    /// whether `source` can be fetched
+    pub fn holds(&self, source: &Source) -> bool {
+        match source {
+            Source::Git { rev, .. } => self.commits.iter().any(|commit| commit.rev == *rev),
+            _ => true,
+        }
+    }
+
+    /// the newest commit of branch `name`
+    pub fn tip(&self, name: &str) -> Option<CommitSha> {
+        let mut commits = self.commits.iter().rev();
+        let tip = commits.find(|commit| commit.branch == name)?;
+        Some(tip.rev)
+    }
+
+    /// why `system`, which `source` makes, cannot be built
+    pub fn flaw(&self, source: &Source, system: &System) -> Option<Flaw> {
+        let misnamed = |rev: &CommitSha| MISNAMED.iter().any(|short| commit(short) == *rev);
+        let has = |(name, version)| system.version(name) == Some(version);
+        match source {
+            Source::Git { rev, .. } if misnamed(rev) => Some(Flaw::Input),
+            _ if has(NO_TESTS) => Some(Flaw::Tests),
+            _ if has(NO_MODULE) => Some(Flaw::Module),
+            _ => None,
+        }
+    }
+
+    /// the system `toplevel` of a generation older than any commit
+    pub fn older(&self, host: usize, toplevel: StorePath) -> System {
+        System {
+            drv: format!("{toplevel}.drv").parse().expect("a store path"),
+            toplevel,
+            pin: "ce01daf",
+            packages: self.first(host),
+        }
+    }
+
     /// the system `source` makes of machine `host`, a working tree being
     /// what was committed by `at` with a change of its own
     pub fn system(&self, host: usize, source: &Source, at: i64) -> System {
@@ -183,6 +221,16 @@ impl Flake {
 }
 
 impl System {
+    pub fn version(&self, package: &str) -> Option<&'static str> {
+        self.packages.get(package)?.0
+    }
+
+    /// whether a machine that booted `other` runs this system's kernel
+    pub fn boots_like(&self, other: &Self) -> bool {
+        let same = |kernel| self.version(kernel) == other.version(kernel);
+        same("linux") && same("linux-zen")
+    }
+
     /// what changes from this system to `other`, by name
     pub fn diff(&self, other: &Self) -> ClosureDiff {
         let names: BTreeSet<&str> = self

@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::{
     START,
+    build::Flaw,
     log::Log,
     past::{PAST, Ran},
     story::MACHINES,
@@ -11,7 +12,8 @@ use super::{
 };
 use crate::{
     common::model::{
-        AttachFrame, Failure, JobEvent, JobState, Origin, Outcome, Phase, Progress, Source,
+        Action, AttachFrame, Failure, JobEvent, JobState, Order, OrderId, Origin, Outcome, Phase,
+        Placement, Progress, Source,
     },
     nix::{ActivityId, Event, Level, Line, LogFold},
     web::{transcript::Transcript, view::LineKind},
@@ -428,5 +430,88 @@ fn progress_never_goes_back() {
         assert!(progress.downloaded_bytes >= last.downloaded_bytes);
         assert!(progress.downloaded_bytes <= progress.expected_bytes);
         last = progress;
+    }
+}
+
+#[test]
+fn a_commit_breaks_where_the_story_saw_it_break() {
+    for (host, shelf) in PAST.machines.iter().enumerate() {
+        for job in &shelf.jobs {
+            let summary = &job.summary;
+            let Source::Git { .. } = &summary.source else {
+                continue;
+            };
+            let JobState::Finished(outcome) = &summary.state else {
+                panic!("it ended");
+            };
+            let system = PAST
+                .flake
+                .system(host, &summary.source, summary.ordered_at.0);
+            let flaw = PAST.flake.flaw(&summary.source, &system);
+            let named = format!("{} {}: {outcome}", MACHINES[host].name, summary.id);
+            match outcome {
+                Outcome::Failed(failure) => {
+                    assert_eq!(flaw.map(Flaw::shows_in), Some(failure.phase), "{named}");
+                }
+                Outcome::Superseded { .. } | Outcome::Interrupted | Outcome::RolledBack(_) => {}
+                _ => assert_eq!(flaw, None, "{named}"),
+            }
+        }
+    }
+}
+
+/// runs `host`'s job of `source` in a world of its own, and returns the world
+/// and the seconds the job ran
+fn ordered(host: usize, source: Source, action: Action) -> (World, f64) {
+    let mut world = World::seed(START);
+    let order = Order {
+        id: OrderId(7),
+        source,
+        action,
+        options: Default::default(),
+        origin: super::past::origin("gustavo@altar"),
+        now: false,
+    };
+    let admission = world.order(host, order).unwrap();
+    assert_eq!(admission.placement, Placement::Started);
+    loop {
+        world.step();
+        let job = world.job(host, admission.job.0).unwrap().summary;
+        if let (Some(started), Some(finished)) = (job.started_at, job.finished_at) {
+            return (world, (finished.0 - started.0) as f64 / 1_000.0);
+        }
+        assert!(world.now < START + 120_000, "{job:?}");
+    }
+}
+
+#[test]
+fn what_people_order_takes_long_enough_to_watch() {
+    let commit = |short| super::past::source(&format!("main@{short}"));
+    for (host, machine) in MACHINES.iter().enumerate() {
+        // lab is busy, and the laptop asleep
+        if ["lab", "laptop-mac"].contains(&machine.name) {
+            continue;
+        }
+        let id = machine.job + 1;
+        for (source, action, seconds) in [
+            (commit("0c4e8f1"), Action::Switch, 20.0..60.0),
+            (commit("0c4e8f1"), Action::Build, 11.0..20.0),
+            (
+                Source::Generation(machine.generation - 2),
+                Action::Switch,
+                5.0..10.0,
+            ),
+        ] {
+            let named = format!("{action} of {source} on {}", machine.name);
+            let (world, took) = ordered(host, source, action);
+            assert!(seconds.contains(&took), "{named} took {took} s");
+            let job = world.job(host, id).unwrap();
+            assert_eq!(
+                job.summary.state,
+                JobState::Finished(Outcome::Succeeded),
+                "{named}"
+            );
+            agrees(&named, job.log);
+        }
     }
 }

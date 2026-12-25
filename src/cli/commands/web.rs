@@ -60,7 +60,8 @@ pub struct WebArgs {
     )]
     pub listen: SocketAddr,
 
-    /// Let anyone read a simulated fleet without signing in
+    /// Let anyone read a simulated fleet, and order its machines around,
+    /// without signing in
     #[arg(long, requires = "fixture")]
     pub open: bool,
 

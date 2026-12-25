@@ -11,6 +11,7 @@ mod jobs;
 mod live;
 mod log;
 mod observe;
+mod orders;
 mod past;
 mod push;
 mod ready;
