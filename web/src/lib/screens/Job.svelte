@@ -171,7 +171,7 @@
 					<p class="sub">
 						{kind(job.action, job.source)} by {origin(job.origin)} at {time(
 							job.ordered_at
-						)}{#if fetched?.paths}, {amount(fetched.bytes)} downloaded{/if}
+						)}{#if fetched?.bytes}, {amount(fetched.bytes)} downloaded{/if}
 					</p>
 				{/if}
 			</div>
@@ -204,7 +204,7 @@
 		{/if}
 
 		{#if packages?.value?.changes.length}
-			<Packages changes={packages.value.changes} first={width.phone ? 0 : 5} />
+			<Packages changes={packages.value.changes} first={width.phone ? 3 : 5} />
 		{/if}
 
 		{#if job && job.started_at !== null}
@@ -256,7 +256,8 @@
 					: 'It never started, so it has no log.'}
 			</p>
 		{:else}
-			<p class="block sub">{data.problem ?? 'reading the job'}</p>
+			{#if data.problem}<p class="block sub">{data.problem}</p>
+			{:else}<p class="block sub slow">reading the job</p>{/if}
 		{/if}
 	{/if}
 </Screen>
@@ -339,14 +340,15 @@
 
 	.here {
 		position: absolute;
-		top: 0;
+		z-index: 1;
+		top: -4px;
 		padding: 0 6px;
 		border-radius: 5px;
 		background: var(--ink);
 		color: var(--on-ink);
 		font-size: 13px;
 		font-weight: 600;
-		line-height: 19px;
+		line-height: 21px;
 		transform: translateX(-50%);
 		pointer-events: none;
 	}

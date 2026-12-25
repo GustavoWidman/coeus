@@ -116,11 +116,11 @@
 
 	@media (min-width: 821px) {
 		li {
-			grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) 84px;
+			grid-template-columns: minmax(0, 260px) minmax(0, 1fr) 84px;
 		}
 
 		.several {
-			grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1fr) 84px;
+			grid-template-columns: minmax(0, 260px) minmax(0, 1.2fr) minmax(0, 1fr) 84px;
 		}
 	}
 

@@ -30,7 +30,7 @@
 		<span class="sub">
 			{#if !long && what !== 'deploy'}{what},{/if}
 			<span class:bad class:run={s.live}>{result(d, s)}</span>
-			{#if !s.live && !long}<span>in {clock(s.elapsed)}</span>{/if}
+			{#if !s.live && !long && s.elapsed}<span>in {clock(s.elapsed)}</span>{/if}
 			{#if why && long}<span class="why">{why}</span>{/if}
 		</span>
 	</span>

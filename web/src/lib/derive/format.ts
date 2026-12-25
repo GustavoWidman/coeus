@@ -69,6 +69,7 @@ export function delta(bytes: number): string {
 /** an amount of data moved: `402 MiB`, `1.2 GiB` */
 export function amount(bytes: number): string {
 	const mib = bytes / MiB;
+	if (mib < 1) return `${Math.ceil(bytes / 1024)} KiB`;
 	return mib >= 1000 ? `${(mib / 1024).toFixed(1)} GiB` : `${Math.round(mib)} MiB`;
 }
 

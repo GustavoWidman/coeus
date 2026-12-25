@@ -43,6 +43,7 @@ test('sizes carry a sign, a unit that fits, and no sign when nothing changed', (
 	expect(delta(-1.25 * 2 ** 30)).toBe('−1.3 GiB');
 	expect(delta(300)).toBe('0.0 MiB');
 	expect(amount(402 * 2 ** 20)).toBe('402 MiB');
+	expect(amount(1500)).toBe('2 KiB');
 });
 
 test('a reading shares its whole’s unit', () => {
