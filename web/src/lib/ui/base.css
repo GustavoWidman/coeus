@@ -204,6 +204,17 @@ main:focus {
 	box-shadow: inset 0 0 0 1px var(--rule2);
 }
 
+/* says that something is on its way, once it took long enough to wonder */
+.slow {
+	animation: slow 0.2s 0.4s both;
+}
+
+@keyframes slow {
+	from {
+		opacity: 0;
+	}
+}
+
 @media (min-width: 821px) {
 	.phone {
 		display: none !important;

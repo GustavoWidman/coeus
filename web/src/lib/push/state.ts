@@ -55,6 +55,8 @@ export type Control =
 	| { kind: 'loading' }
 	| { kind: 'absent' }
 	| { kind: 'install' }
+	/** the app's worker, which subscribes, never finished installing */
+	| { kind: 'unready' }
 	| { kind: 'off'; removed: string | null; failed: string | null }
 	| { kind: 'asking' }
 	| { kind: 'denied' }

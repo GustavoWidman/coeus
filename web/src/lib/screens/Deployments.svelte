@@ -92,7 +92,7 @@
 			<button class="in" onclick={more}>try again</button>
 		</p>
 	{:else if older.loading}
-		<p class="end">reading older deployments</p>
+		<p class="end slow">reading older deployments</p>
 	{:else if !days.length}
 		<p class="end">
 			No {kind === 'all' ? 'deployments' : kind}{result === 'any' ? '' : ` that ended ${result}`}.
