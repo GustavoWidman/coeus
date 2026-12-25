@@ -53,6 +53,7 @@
 	};
 
 	async function copy(text: () => Promise<void>, said: string) {
+		more = false;
 		try {
 			await text();
 			toast('done', said);

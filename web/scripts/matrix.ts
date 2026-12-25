@@ -656,7 +656,7 @@ class Worker {
 			await (await find(step.hold)).hover();
 			await page.mouse.down();
 			await page.waitForTimeout(step.ms);
-			if (step.release !== false) await page.mouse.up();
+			await page.mouse.up();
 		} else if ('fill' in step) await (await find(step.fill)).fill(step.text);
 		else if ('select' in step) await (await find(step.select)).selectOption(step.value);
 		else if ('press' in step) await page.keyboard.press(step.press);

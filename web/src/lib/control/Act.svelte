@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
 	import Glyph from '#lib/dial/Glyph.svelte';
-	import { perform, stage } from './acts.svelte.ts';
+	import { perform, reason, stage } from './acts.svelte.ts';
 
 	let {
 		act,
@@ -15,6 +15,7 @@
 		hold = false,
 		primary = false,
 		wide = false,
+		here = false,
 		disabled = false
 	}: {
 		/** what it does, the same wherever it is offered: `reboot lab` */
@@ -26,6 +27,8 @@
 		hold?: boolean;
 		primary?: boolean;
 		wide?: boolean;
+		/** it lies in a dialog, and says over itself what went wrong */
+		here?: boolean;
 		disabled?: boolean;
 	} = $props();
 
@@ -48,7 +51,9 @@
 	const is = $derived(stage(act));
 	const face = $derived(is === 'idle' && hint && !holding ? 'hint' : is);
 
-	const send = () => perform(act, run);
+	const why = $derived(here ? reason(act) : '');
+
+	const send = () => perform(act, run, here);
 
 	function press() {
 		if (holding || disabled || is !== 'idle') return;
@@ -128,6 +133,7 @@
 	</span>
 {/snippet}
 
+{#if here}<p class="why" role="alert">{why}</p>{/if}
 <button
 	class="btn"
 	class:primary
@@ -159,6 +165,12 @@
 
 	.wide {
 		width: 100%;
+	}
+
+	.why:not(:empty) {
+		padding-bottom: 12px;
+		font-weight: 500;
+		overflow-wrap: anywhere;
 	}
 
 	/* a finger may still scroll the page from here */

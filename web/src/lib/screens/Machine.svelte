@@ -93,7 +93,7 @@
 	{#if orders.on && awake}
 		<div class="acts offers">
 			<button class="btn" onclick={() => sheet.open({ hosts: [host] })}>deploy to {host}</button>
-			{#if late && st?.follow}
+			{#if s?.state === 'behind'}
 				<Act act="catch up {host}" label="catch up" run={() => catchUp(host)} pending="looking" />
 			{/if}
 		</div>
@@ -138,7 +138,9 @@
 					<span>
 						<span class:run={s.state === 'running'}>
 							{s.line}
-						</span>{#if reboots(st) && s.line !== 'waits for a reboot'}<span class="sub">
+						</span>{#if reboots(st) && s.word !== 'reboot' && s.word !== 'rebooting'}<span
+								class="sub"
+							>
 								, waits for a reboot
 							</span>{/if}
 					</span>

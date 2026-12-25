@@ -5,6 +5,8 @@
  */
 import { b64url, device } from '#lib/auth/device.ts';
 import { short } from '#lib/derive/format.ts';
+import { fleet } from '#lib/stream/fleet.svelte.ts';
+import { now } from '#lib/time/now.svelte.ts';
 import { parseReply } from '#lib/wire/parse-more.ts';
 import type {
 	ControlAction,
@@ -133,7 +135,11 @@ export const draw = () =>
 		.map((b) => b.toString(16).padStart(2, '0'))
 		.join('') as OrderId;
 
-export const reboot = (host: Hostname) => tell({ kind: 'reboot', host });
+export async function reboot(host: Hostname) {
+	const said = await tell({ kind: 'reboot', host });
+	fleet.rebooting(host, now.ms);
+	return said;
+}
 export const catchUp = (host: Hostname) => tell({ kind: 'catch_up', host });
 export const cancel = (host: Hostname, job: number) => tell({ kind: 'cancel', host, job });
 

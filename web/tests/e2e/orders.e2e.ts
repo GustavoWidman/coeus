@@ -1,0 +1,125 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './fleet.ts';
+
+const CONTROL = '**/control**';
+/** the last thing asked of the fleet, as it was sent */
+const ordered = (page: Page) =>
+	page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/control'));
+const act = (page: Page, name: string) => page.locator(`[data-act="${name}"]`);
+
+async function press(page: Page, name: string, ms: number) {
+	const button = act(page, name);
+	await button.scrollIntoViewIfNeeded();
+	const box = (await button.boundingBox())!;
+	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+	await page.mouse.down();
+	await page.waitForTimeout(ms);
+	await page.mouse.up();
+}
+
+// what one test orders, the next must not find
+test.afterEach(({ fleet }) => fleet.seek(0));
+
+test('it deploys to the machines picked and shows them at it', async ({ open }) => {
+	const page = await open('/', 70, 1);
+	await page.getByRole('button', { name: 'deploy', exact: true }).first().click();
+	const sheet = page.getByRole('dialog', { name: 'deploy' });
+	await sheet.getByRole('button', { name: 'none' }).click();
+	await expect(sheet.getByRole('button', { name: 'pick a machine' })).toBeDisabled();
+	await sheet.locator('fieldset label', { hasText: 'altar' }).click();
+	const sent = ordered(page);
+	await sheet.getByRole('button', { name: 'deploy to altar' }).click();
+	expect((await sent).postDataJSON()).toMatchObject({
+		kind: 'deploy',
+		hosts: ['altar'],
+		action: 'switch',
+		source: { kind: 'ref', git_ref: 'deployed' }
+	});
+	await expect(page).toHaveURL(/\/deployments\/[0-9a-f]{16}$/);
+	await expect(sheet).toHaveCount(0);
+	await expect(page.getByRole('status').last()).toContainText(/on altar/);
+	await expect(page.locator('main')).toContainText('altar');
+	await expect(page.locator('main')).toContainText(/fetching|evaluating|building|done/);
+});
+
+test('an order that went nowhere says why where it was given', async ({ open }) => {
+	const page = await open('/machines/altar', 70);
+	await page.route(CONTROL, (r) => r.fulfill({ status: 503, body: 'no machine answers' }));
+	await page.getByRole('button', { name: 'deploy to altar' }).first().click();
+	const sheet = page.getByRole('dialog', { name: 'deploy' });
+	await sheet.getByRole('button', { name: 'deploy to altar' }).click();
+	await expect(sheet.getByRole('alert')).toHaveText('Not sent: no machine answers.');
+	await expect(sheet.getByRole('alert')).toBeInViewport();
+
+	// the sheet keeps what was picked, and the second try is the same order
+	const first = act(page, (await sheet.locator('[data-act]').getAttribute('data-act'))!);
+	await page.unroute(CONTROL);
+	const sent = ordered(page);
+	await expect(first).toHaveText(/deploy to altar/);
+	await expect(first).toHaveAttribute('aria-disabled', 'false', { timeout: 5000 });
+	await first.click();
+	const { order } = (await sent).postDataJSON() as { order: string };
+	await expect(page).toHaveURL(new RegExp(`/deployments/${order}$`));
+});
+
+test('what cannot be taken back has to be held', async ({ open }) => {
+	const page = await open('/machines/oracle-1', 70, 1);
+	let orders = 0;
+	page.on('request', (r) => void (r.url().includes('/control') && orders++));
+	await press(page, 'reboot oracle-1', 80);
+	await expect(act(page, 'reboot oracle-1').getByText('keep holding').first()).toBeVisible();
+	await press(page, 'reboot oracle-1', 500);
+	await page.waitForTimeout(700);
+	expect(orders).toBe(0);
+
+	await press(page, 'reboot oracle-1', 1100);
+	await expect(page.getByRole('status').last()).toContainText('oracle-1 is rebooting');
+	expect(orders).toBe(1);
+	await expect(page.locator('.state').first()).toContainText('rebooting');
+});
+
+test('a job that runs is cancelled', async ({ open }) => {
+	const page = await open('/machines/lab/jobs/61', 10, 1);
+	const sent = ordered(page);
+	await press(page, 'cancel lab 61', 1100);
+	expect((await sent).postDataJSON()).toEqual({ kind: 'cancel', host: 'lab', job: 61 });
+	await expect(page.locator('.state').first()).toContainText('cancelled', { timeout: 10_000 });
+});
+
+test('a job that failed is tried again as it was', async ({ open }) => {
+	const page = await open('/machines/desktop-nixos/jobs/88', 70, 1);
+	const sent = ordered(page);
+	await page.getByRole('button', { name: 'retry on desktop-nixos' }).click();
+	expect((await sent).postDataJSON()).toMatchObject({
+		kind: 'deploy',
+		hosts: ['desktop-nixos'],
+		source: { kind: 'commit' }
+	});
+	await expect(page.getByRole('link', { name: /trying again/ })).toBeVisible({ timeout: 10_000 });
+});
+
+test('a machine goes back to what it ran before', async ({ open }) => {
+	const page = await open('/machines/oracle-2', 70, 1);
+	const back = page.locator('[data-act^="roll back"]').first();
+	await expect(back).toBeAttached();
+	const name = (await back.getAttribute('data-act'))!;
+	const sent = ordered(page);
+	await press(page, name, 1100);
+	expect((await sent).postDataJSON()).toMatchObject({
+		hosts: ['oracle-2'],
+		action: 'switch',
+		source: { kind: 'generation' }
+	});
+	await expect(page.locator('.state').first()).toContainText(/activating|verifying|preparing/);
+});
+
+test('a fleet that takes no orders offers none', async ({ open, page }) => {
+	await page.route('**/api/hello', async (r) => {
+		const res = await r.fetch();
+		await r.fulfill({ response: res, json: { ...(await res.json()), control: false } });
+	});
+	await open('/machines/oracle-1', 70);
+	await expect(page.locator('main h1').first()).toHaveText('oracle-1');
+	await expect(page.locator('[data-act]')).toHaveCount(0);
+	await expect(page.getByRole('button', { name: /deploy/ })).toHaveCount(0);
+});
