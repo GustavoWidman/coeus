@@ -25,7 +25,7 @@ export const rev = (source: SourceView | null | undefined) =>
 export function origin(o: OriginView): string {
 	switch (o.kind) {
 		case 'github':
-			return `${o.workflow} on github`;
+			return `the ${o.workflow} workflow on github`;
 		case 'user':
 			return `${o.user} on ${o.host}`;
 		case 'follow':

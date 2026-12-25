@@ -53,11 +53,10 @@
 		if (!d || !s) return [];
 		const out = d.waves.map((w, i) => ({
 			name: w.name ?? (d.waves.length > 1 ? `wave ${i + 1}` : ''),
-			at: clock(w.started_at - s.started),
 			rows: d.rows.filter((r) => r.wave === i)
 		}));
 		const later = d.rows.filter(follows);
-		return later.length ? [...out, { name: 'on their own', at: '', rows: later }] : out;
+		return later.length ? [...out, { name: 'on their own', rows: later }] : out;
 	});
 
 	function cell(row: DeploymentRow) {
@@ -81,9 +80,8 @@
 <Screen title={d ? title(d.source, fleet.commits) : 'deployment'}>
 	{#if !d || !s || !told}
 		<h1>deployment</h1>
-		<p class="sub empty">
-			{kept.problem ? 'No machine remembers this one.' : 'reading the deployment'}
-		</p>
+		{#if kept.problem}<p class="sub empty">No machine remembers this one.</p>
+		{:else}<p class="sub empty slow">reading the deployment</p>{/if}
 	{:else}
 		<header>
 			<div>
@@ -115,9 +113,7 @@
 			<div class="waves">
 				{#each waves as w, i (i)}
 					<section>
-						{#if w.name}<h2>
-								{w.name}{#if w.at}<span>{w.at}</span>{/if}
-							</h2>{/if}
+						{#if w.name}<h2>{w.name}</h2>{/if}
 						<ul>
 							{#each w.rows as row (row.host)}
 								{@const c = cell(row)}
@@ -261,14 +257,7 @@
 		}
 
 		.waves h2 {
-			display: flex;
-			justify-content: space-between;
 			margin-bottom: 12px;
-		}
-
-		.waves h2 span {
-			font-weight: 400;
-			color: var(--mute);
 		}
 
 		.waves ul {
