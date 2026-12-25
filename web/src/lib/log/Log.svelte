@@ -53,10 +53,35 @@
 		return out;
 	});
 
-	/** most lines are one row set alike, which takes a single node */
-	const plain = (i: number) => {
-		const { text, dim } = listing.text(i);
-		return text.length <= listing.cols && !dim.length && !view.show.query ? text : null;
+	const mark = (tag: 'i' | 'mark', text: string) => {
+		const el = document.createElement(tag);
+		el.textContent = text;
+		return el;
+	};
+
+	/** how each element's line was last written; its text stays the same for good */
+	const written = new WeakMap<HTMLElement, string>();
+
+	/**
+	 * Writes a line's rows into its element by hand, with no node that is not one of its own: a
+	 * template would leave several more behind on each of the hundreds of lines in the page.
+	 */
+	const write = (i: number) => (el: HTMLElement) => {
+		const { query } = view.show;
+		const at = listing.hits[view.hit] === i;
+		const as = `${listing.cols} ${at} ${query}`;
+		if (written.get(el) === as) return;
+		written.set(el, as);
+		const nodes = rows(listing.text(i), listing.cols, query).flatMap((row, k) => [
+			...(k ? [document.createElement('br'), document.createElement('s')] : []),
+			...row.map(({ text, hit, dim }) => {
+				if (!hit) return dim ? mark('i', text) : text;
+				const found = mark('mark', text);
+				found.classList.toggle('at', at);
+				return found;
+			})
+		]);
+		el.replaceChildren(...nodes);
 	};
 
 	const height = $derived((void view.version, listing.height));
@@ -114,7 +139,6 @@
 					{#if folded}<span>{plural(p.lines, 'line')}</span>{/if}
 				</button>
 			{:else}
-				{@const text = plain(i)}
 				<div
 					class="line {line.kind}"
 					class:picked={view.picked === i}
@@ -126,16 +150,7 @@
 					onclick={() => pick(i)}
 				>
 					{#if from}<span class="from">{from}</span>{/if}
-					<span class="text">
-						{#if text !== null}{text}{:else}{#each rows(listing.text(i), listing.cols, view.show.query) as row, k (k)}{#if k}<br
-									/><s></s>{/if}{#each row as piece, j (j)}{#if piece.hit}<mark
-											class:at={listing.hits[view.hit] === i}
-										>
-											{piece.text}
-										</mark>{:else if piece.dim}<i>
-											{piece.text}
-										</i>{:else}{piece.text}{/if}{/each}{/each}{/if}
-					</span>
+					<span class="text" {@attach write(i)}></span>
 				</div>
 			{/if}
 		{/each}
@@ -253,7 +268,7 @@
 	}
 
 	/* a row that goes on with the line above it */
-	s {
+	.text :global(s) {
 		display: inline-block;
 		width: 2ch;
 	}
@@ -263,7 +278,7 @@
 		-webkit-user-select: none;
 	}
 
-	.text i {
+	.text :global(i) {
 		font-style: normal;
 		color: var(--mute);
 	}
@@ -305,13 +320,13 @@
 		box-shadow: inset 2px 0 0 var(--bad);
 	}
 
-	mark {
+	.text :global(mark) {
 		color: inherit;
 		background: color-mix(in oklch, var(--warn) 45%, transparent);
 		border-radius: 2px;
 	}
 
-	.at {
+	.text :global(.at) {
 		background: var(--ink);
 		color: var(--on-ink);
 	}
