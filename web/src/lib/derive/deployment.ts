@@ -75,7 +75,11 @@ export function standing(d: DeploymentView, find: Find, now: Ms): Standing {
 	const ended = live ? null : last;
 
 	return {
-		state: live ? 'running' : settled(states, failed.length),
+		state: !live
+			? settled(states, failed.length)
+			: states.every((s) => s === 'waiting')
+				? 'waiting'
+				: 'running',
 		live,
 		wave: open < 0 ? d.waves.length : open + 1,
 		ordered,
@@ -99,11 +103,26 @@ function settled(states: State[], failed: number): State {
 	return 'done';
 }
 
-/** the newest order that changes machines, which the fleet screen is about */
-export const newest = (all: readonly DeploymentView[]) => all.find((d) => changes(d.action));
+/**
+ * the order the fleet screen is about: the newest that has a machine at work, before one that
+ * waits behind it, before the newest that changed machines
+ */
+export function foremost(
+	all: readonly DeploymentView[],
+	stands: (d: DeploymentView) => Standing
+): DeploymentView | undefined {
+	const live = all.filter((d) => stands(d).live);
+	return (
+		live.find((d) => stands(d).state === 'running') ??
+		live[0] ??
+		all.find((d) => changes(d.action)) ??
+		all[0]
+	);
+}
 
 /** the result of a deployment in a few words: `wave 3 of 3`, `1 of 6 failed` */
 export function result(d: DeploymentView, s: Standing): string {
+	if (s.state === 'waiting') return 'waiting';
 	if (s.live)
 		return d.waves.length > 1 ? `running, wave ${s.wave} of ${d.waves.length}` : 'running';
 	if (s.failed.length && s.ordered.length > 1)
@@ -118,6 +137,10 @@ export function story(
 	now: Ms
 ): { before: string; clock: string; after: string } {
 	const took = clock(s.elapsed);
+	if (s.state === 'waiting') {
+		const on = names(s.ordered.map((r) => r.host));
+		return { before: `waiting on ${on} for `, clock: took, after: '' };
+	}
 	if (s.live) {
 		const on = names(s.running.map((r) => r.row.host).sort());
 		const wave = d.waves.length > 1 ? `, wave ${s.wave} of ${d.waves.length}` : '';

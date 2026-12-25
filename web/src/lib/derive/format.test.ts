@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { ago, amount, clock, day, delta, names, share, span } from './format.ts';
+import { ago, amount, clock, day, delta, names, plain, share, span } from './format.ts';
 
 const T = new Date(2026, 11, 25, 16, 7).getTime();
 const min = 60_000;
@@ -44,6 +44,13 @@ test('sizes carry a sign, a unit that fits, and no sign when nothing changed', (
 	expect(delta(300)).toBe('0.0 MiB');
 	expect(amount(402 * 2 ** 20)).toBe('402 MiB');
 	expect(amount(1500)).toBe('2 KiB');
+	const store = '/nix/store/1q9xvk2l0000000000000000000000ab-';
+	expect(plain(`builder for '${store}zfs-kernel-2.2.7.drv' failed`)).toBe(
+		'builder for zfs-kernel-2.2.7 failed'
+	);
+	expect(plain(`${store}nixos-system-lab/bin/switch-to-configuration failed: 4`)).toBe(
+		'switch-to-configuration failed: 4'
+	);
 });
 
 test('a reading shares its whole’s unit', () => {

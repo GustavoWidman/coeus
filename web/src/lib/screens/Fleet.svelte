@@ -2,7 +2,7 @@
 <script lang="ts">
 	import Act from '#lib/control/Act.svelte';
 	import { cancelAll, orders } from '#lib/control/orders.svelte.ts';
-	import { newest, standing, story } from '#lib/derive/deployment.ts';
+	import { foremost, standing, story } from '#lib/derive/deployment.ts';
 	import { ago, clock, names, plural, short, time } from '#lib/derive/format.ts';
 	import { elapsed, eta, phase, spent, stateOf, TYPICAL } from '#lib/derive/job.ts';
 	import { behind, load, status } from '#lib/derive/machine.ts';
@@ -55,9 +55,9 @@
 		card: fleet.machine(host),
 		progress: fleet.progress[host as Hostname]
 	});
-	const live = $derived(fleet.deployments.find((d) => standing(d, find, now.ms).live));
-	const d = $derived(live ?? newest(fleet.deployments) ?? fleet.deployments[0]);
+	const d = $derived(foremost(fleet.deployments, (d) => standing(d, find, now.ms)));
 	const s = $derived(d && standing(d, find, now.ms));
+	const live = $derived(s?.live ? d : undefined);
 	const told = $derived(d && s && story(d, s, now.ms));
 	/** its lanes are news while it runs and for an hour after */
 	const fresh = $derived(!!s && (s.live || (s.ended !== null && now.ms - s.ended < HOUR)));
@@ -93,7 +93,9 @@
 						? `${s.running.length} machines running`
 						: first
 							? `${first.row.host}, ${first.reading.builds ? `building ${first.reading.builds.done} of ${first.reading.builds.of}` : first.reading.phase}`
-							: 'starting',
+							: s.state === 'waiting'
+								? `waiting on ${names(s.ordered.map((r) => r.host))}`
+								: 'starting',
 				under: s.slowest ? eta(s.slowest) : undefined,
 				href: href({ screen: 'deployment', order: live.order })
 			};

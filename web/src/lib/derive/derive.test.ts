@@ -12,8 +12,8 @@ import {
 	state as machine,
 	T
 } from '#lib/test/cards.ts';
-import type { JobStateView, MachineCard, OutcomeView } from '#lib/wire/types.ts';
-import { result, standing, story, type Find } from './deployment.ts';
+import type { DeploymentView, JobStateView, MachineCard, OutcomeView } from '#lib/wire/types.ts';
+import { foremost, result, standing, story, type Find } from './deployment.ts';
 import { course, doing, eta, overall, read, stateOf, TYPICAL, usual, went } from './job.ts';
 import { behind, broken, status } from './machine.ts';
 import { kind, title } from './source.ts';
@@ -174,6 +174,28 @@ describe('deployment', () => {
 			clock: '2:40',
 			after: ', now on lab, wave 2 of 2'
 		});
+	});
+
+	test('that no machine has begun waits, and gives way to one under way', () => {
+		const queued = job({ id: 5, state: { kind: 'queued' }, started_at: null });
+		const next = deployment({
+			ordered_at: T - 62 * s,
+			settled_at: null,
+			waves: [{ name: null, hosts: [host('lab')], started_at: T - 62 * s, settled_at: null }],
+			rows: [row('lab', { verdict: 'waiting', job: queued })]
+		});
+		const got = standing(next, find, T);
+		expect(got).toMatchObject({ state: 'waiting', live: true });
+		expect(result(next, got)).toBe('waiting');
+		expect(story(next, got, T)).toEqual({
+			before: 'waiting on lab for ',
+			clock: '1:02',
+			after: ''
+		});
+		const under = deployment({ rows: [row('lab', { verdict: 'running', job: run })] });
+		const stands = (d: DeploymentView) => standing(d, find, T);
+		expect(foremost([next, under], stands)).toBe(under);
+		expect(foremost([next, deployment()], stands)).toBe(next);
 	});
 
 	test('a machine that catches up later does not hold it open', () => {
