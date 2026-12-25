@@ -1,11 +1,12 @@
 use std::{sync::Arc, time::Duration};
 
 use eyre::{Result, eyre};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use super::{
     fixture::{self, Fixture},
-    fleet::Input,
+    fleet::{FleetState, Input},
+    observe::{self, Audience},
 };
 use crate::{
     client::{Attachment, AttachmentEvent, Fleet},
@@ -64,6 +65,31 @@ impl Source {
             }
             Self::Fixture(fixture) => fixture.feed(inputs),
         }
+    }
+
+    /// asks the machines for what they tell only when asked, for as long as
+    /// the aggregator listens. a simulated fleet tells it with the rest.
+    pub fn observe(
+        &self,
+        state: &watch::Receiver<Arc<FleetState>>,
+        audience: &Audience,
+        inputs: &mpsc::Sender<Input>,
+    ) {
+        let Self::Live(fleet) = self else {
+            return;
+        };
+        let vitals = observe::vitals(
+            fleet.clone(),
+            state.clone(),
+            audience.clone(),
+            inputs.clone(),
+        );
+        tokio::spawn(vitals);
+        tokio::spawn(observe::commits(
+            fleet.clone(),
+            state.clone(),
+            inputs.clone(),
+        ));
     }
 
     /// job `job`'s log on `host` from offset `from`, live until it ends

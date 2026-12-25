@@ -9,8 +9,10 @@
 //! ([transcript]) and summed up ([report]). it serves the built web app beside
 //! them ([site]), from the real fleet or a simulated one ([fixture]). while
 //! the host can serve ([ready]) it connects to the cloudflare tunnel that
-//! brings visitors to it ([connector]). browsers sign in ([signin]), and order
-//! things if the owner lets them ([control], [orders]), on the tailnet alone.
+//! brings visitors to it ([connector]). what machines tell only when asked is
+//! asked while someone watches ([observe]). browsers sign in ([signin]), and
+//! order things if the owner lets them ([control], [orders]), on the tailnet
+//! alone.
 
 pub mod connector;
 pub mod control;
@@ -21,6 +23,7 @@ pub mod fleet;
 pub mod history;
 pub mod jobs;
 pub mod logs;
+pub mod observe;
 pub mod orders;
 pub mod push;
 pub mod ready;

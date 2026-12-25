@@ -36,6 +36,7 @@ use super::{
     fleet::{Aggregator, FleetState, Input},
     jobs::{Jobs, Loss, Reading},
     logs,
+    observe::Audience,
     push::Push,
     session::Sessions,
     source::Source,
@@ -91,6 +92,7 @@ struct App {
     access: Access,
     push: Option<Push>,
     control: bool,
+    audience: Audience,
     /// every machine's generations as last asked, and what the machine
     /// reported of its system then
     generations: Mutex<BTreeMap<Hostname, (Profile, Vec<Generation>)>>,
@@ -112,6 +114,8 @@ impl Site {
         let (inputs, received) = mpsc::channel(256);
         tokio::spawn(aggregator.run(source.clone(), received, published));
         tokio::spawn(jobs.clone().follow(fleet.clone(), inputs.clone()));
+        let audience = Audience::new();
+        source.observe(&fleet, &audience, &inputs);
 
         let app = Arc::new(App {
             fleet: fleet.clone(),
@@ -123,6 +127,7 @@ impl Site {
             access: settings.access,
             push: settings.push,
             control: settings.control,
+            audience,
             generations: Mutex::default(),
         });
 
@@ -233,7 +238,7 @@ async fn fleet_stream(signed: Signed, State(app): State<Shared>, headers: Header
         viewer: signed.viewer,
         source: app.source.clone(),
     };
-    let body = stream::fleet(app.fleet.clone(), resume, masthead);
+    let body = stream::fleet(app.fleet.clone(), resume, masthead, app.audience.join());
     let body = stream::expiring(body, signed.expires, &FleetEvent::Expired);
     events(body, &headers)
 }

@@ -10,6 +10,7 @@ mod history;
 mod jobs;
 mod live;
 mod log;
+mod observe;
 mod past;
 mod push;
 mod ready;
