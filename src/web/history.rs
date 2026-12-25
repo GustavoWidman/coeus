@@ -13,7 +13,7 @@ use super::{
     jobs::Facts,
     view::{ActionView, CommitView, JobCard, JobStateView, OriginView, OutcomeView, SourceView},
 };
-use crate::common::model::{MachineView, Timestamp};
+use crate::common::model::{MachineView, OrderId, Timestamp};
 
 /// a machine's place in the inventory
 pub type Place = usize;
@@ -36,8 +36,10 @@ struct Index {
     newest: Vec<(Timestamp, u64)>,
     /// the orders that deployed a ref, newest first
     deployed: BTreeMap<String, Vec<(Timestamp, u64)>>,
-    /// the jobs that took a commit by following a ref
-    caught_up: HashMap<String, Vec<(Place, u64)>>,
+    /// the orders that deployed a commit, newest first
+    placed: HashMap<String, Vec<(Timestamp, u64)>>,
+    /// the jobs that took what an order deployed by following a ref
+    caught_up: HashMap<u64, Vec<(Place, u64)>>,
     /// commits only ever built from refs nothing was deployed from, such as a
     /// branch that previews an update
     aside: BTreeSet<String>,
@@ -223,12 +225,32 @@ impl Past {
             .filter_map(|(place, id)| Some((*place, self.job(*place, *id)?)))
     }
 
-    /// the jobs that took commit `rev` by following a ref, the newest of
-    /// each machine
-    pub fn caught_up(&self, rev: &str) -> impl Iterator<Item = (Place, &Arc<JobCard>)> {
-        let jobs = self.index.caught_up.get(rev).map_or(&[][..], Vec::as_slice);
+    /// the jobs that took what `order` deployed by following a ref, the
+    /// newest of each machine. when a commit was ordered more than once, a
+    /// job followed the last order placed before it
+    pub fn caught_up(&self, order: u64) -> impl Iterator<Item = (Place, &Arc<JobCard>)> {
+        let jobs = self.index.caught_up.get(&order);
+        let jobs = jobs.map_or(&[][..], Vec::as_slice);
         jobs.iter()
             .filter_map(|(place, id)| Some((*place, self.job(*place, *id)?)))
+    }
+
+    /// whether commit `rev` was not ordered again after `order`
+    pub fn is_last(&self, rev: &str, order: u64) -> bool {
+        let last = self.index.placed.get(rev).and_then(|orders| orders.first());
+        last.is_none_or(|(_, last)| *last == order)
+    }
+
+    /// whether an order other than `order` brought a machine to commit `rev`
+    pub fn brought(&self, place: Place, rev: &str, order: u64) -> bool {
+        let order = OrderId(order).to_string();
+        self.finished(place).any(|job| {
+            matches!(&job.source, SourceView::Git { rev: brought, .. } if brought == rev)
+                && job.order != order
+                && job.origin != OriginView::Follow
+                && deploys(job.action)
+                && landed(&job.state)
+        })
     }
 
     /// whether nothing was deployed from `git_ref` after `order`
@@ -261,7 +283,7 @@ impl Past {
     /// sorts every job by its order again
     fn index(&mut self) {
         let mut orders: HashMap<u64, Vec<(Place, u64)>> = HashMap::new();
-        let mut caught_up: HashMap<String, Vec<(Place, u64)>> = HashMap::new();
+        let mut followed: Vec<(Place, &Arc<JobCard>, &str)> = Vec::new();
         let mut deployed_refs: BTreeSet<&str> = BTreeSet::new();
         let mut deployed_revs: BTreeSet<&str> = BTreeSet::new();
         let mut built: Vec<(&str, &str)> = Vec::new();
@@ -283,7 +305,7 @@ impl Past {
                 }
                 if job.origin == OriginView::Follow {
                     if let Some((rev, Some(_))) = source {
-                        newest_of(entry(&mut caught_up, rev), place, job.id);
+                        followed.push((place, job, rev));
                     }
                     continue;
                 }
@@ -314,27 +336,38 @@ impl Past {
         newest.sort_unstable_by(|one, other| other.cmp(one));
 
         let mut deployed: BTreeMap<String, Vec<(Timestamp, u64)>> = BTreeMap::new();
+        let mut placed: HashMap<String, Vec<(Timestamp, u64)>> = HashMap::new();
         for (at, id) in &newest {
             let (place, job) = orders[id][0];
-            let Some(job) = self.job(place, job) else {
+            let Some(job) = self.job(place, job).filter(|job| deploys(job.action)) else {
                 continue;
             };
-            if let SourceView::Git {
-                git_ref: Some(git_ref),
-                ..
-            } = &job.source
-                && deploys(job.action)
-            {
+            let SourceView::Git { rev, git_ref } = &job.source else {
+                continue;
+            };
+            entry(&mut placed, rev).push((*at, *id));
+            if let Some(git_ref) = git_ref {
                 match deployed.get_mut(git_ref) {
                     Some(orders) => orders.push((*at, *id)),
                     None => _ = deployed.insert(git_ref.clone(), vec![(*at, *id)]),
                 }
             }
         }
+
+        let mut caught_up: HashMap<u64, Vec<(Place, u64)>> = HashMap::new();
+        for (place, job, rev) in followed {
+            let orders = placed.get(rev).map_or(&[][..], Vec::as_slice);
+            let mut before = orders.iter().filter(|(at, _)| *at <= job.ordered_at);
+            // clocks differ, so one that seems to come first followed the first
+            if let Some((_, order)) = before.next().or(orders.last()) {
+                newest_of(caught_up.entry(*order).or_default(), place, job.id);
+            }
+        }
         self.index = Arc::new(Index {
             orders,
             newest,
             deployed,
+            placed,
             caught_up,
             aside,
         });

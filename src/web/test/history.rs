@@ -327,6 +327,56 @@ fn a_machine_that_caught_up_long_ago_keeps_its_row_after_it_stops_following() {
 }
 
 #[test]
+fn a_commit_ordered_again_is_followed_from_its_last_order() {
+    let mut fleet = aggregator(&["lab", "nova", "laptop"]);
+    let follows = |jobs: Vec<JobSummary>, name| following(machine(name, jobs), "deployed", RELEASE);
+    let interrupted = JobState::Finished(Outcome::Interrupted);
+    let tries = vec![
+        release(2, 2, MINUTE, succeeded()),
+        release(1, 1, 0, interrupted),
+    ];
+    show(&mut fleet, 0, follows(tries, "lab"));
+    let nova = vec![release(1, 2, MINUTE, succeeded())];
+    show(&mut fleet, 0, follows(nova, "nova"));
+    show(&mut fleet, 0, follows(Vec::new(), "laptop"));
+    let hosts = |at: usize| -> Vec<String> {
+        let deployment = streamed(&fleet)[at].1.clone();
+        let rows = deployment.rows.iter();
+        rows.map(|row| row.host.to_string()).collect()
+    };
+    assert_eq!(hosts(0), ["lab", "nova", "laptop"]);
+    assert_eq!(hosts(1), ["lab"]);
+
+    let caught = vec![catch_up(7, "deployed", succeeded())];
+    show(&mut fleet, 1, follows(caught.clone(), "laptop"));
+    // lab is ordered the same commit once more, after the laptop took it
+    let lab = vec![
+        release(3, 3, 5 * MINUTE, succeeded()),
+        release(2, 2, MINUTE, succeeded()),
+    ];
+    show(&mut fleet, 2, follows(lab, "lab"));
+    let rows = |at: usize| -> Vec<(String, Verdict)> {
+        let deployment = streamed(&fleet)[at].1.clone();
+        let rows = deployment.rows.into_iter();
+        rows.map(|row| (row.host.to_string(), row.verdict))
+            .collect()
+    };
+    assert_eq!(
+        rows(1),
+        [
+            ("lab".into(), Verdict::Done),
+            ("nova".into(), Verdict::Done),
+            ("laptop".into(), Verdict::CaughtUp),
+        ]
+    );
+    let again = rows(0);
+    assert!(
+        !again.contains(&("nova".into(), Verdict::CaughtUp)),
+        "{again:?}"
+    );
+}
+
+#[test]
 fn a_running_deployment_never_reorders_its_rows() {
     let names = ["altar", "lab", "nova", "oracle"];
     let mut fleet = aggregator(&names);
