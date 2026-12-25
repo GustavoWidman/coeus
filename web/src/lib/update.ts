@@ -9,6 +9,8 @@ const APART = 60_000;
 
 let registration: ServiceWorkerRegistration | null = null;
 let must = false;
+/** the files of the build this page runs are gone, so it goes on only as long as it is looked at */
+let replaced = false;
 
 function reload() {
 	try {
@@ -42,7 +44,11 @@ export async function watch() {
 	const { serviceWorker } = navigator;
 	// the first worker a page gets takes over too, and changes nothing
 	const had = !!serviceWorker.controller;
-	serviceWorker.addEventListener('controllerchange', () => had && reload());
+	// another window may have let it take over, under this one's hands
+	serviceWorker.addEventListener('controllerchange', () => {
+		replaced = had;
+		if (replaced && (must || document.hidden)) reload();
+	});
 	const found = await serviceWorker.register('/service-worker.js').catch(() => null);
 	if (!found) return;
 	registration = found;
@@ -53,7 +59,7 @@ export async function watch() {
 	take();
 	document.addEventListener('visibilitychange', () => {
 		// a Home Screen app can stay open for days without a launch that would look
-		if (document.hidden) take();
+		if (document.hidden) replaced ? reload() : take();
 		else found.update().catch(() => {});
 	});
 }

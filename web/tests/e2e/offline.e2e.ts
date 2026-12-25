@@ -84,6 +84,54 @@ test.describe('the service worker', () => {
 		await expect(stale(page)).toContainText('Reconnecting', SOON);
 	});
 
+	test('a build whose page names the files of another is not installed', async ({ page }) => {
+		const fixture = await Fixture.start();
+		try {
+			const other = '<script type="module" src="/_app/immutable/index-another.js"></script>';
+			let asked = 0;
+			await page.context().route(`${fixture.base}/`, (r) => {
+				// the first is the page itself, the second what the worker would keep
+				if (asked++ === 0) return r.continue();
+				return r.fulfill({ contentType: 'text/html', body: other });
+			});
+			await page.goto(fixture.base + '/');
+			await expect.poll(() => asked).toBe(2);
+			await expect
+				.poll(() =>
+					page.evaluate(async () => {
+						const r = await navigator.serviceWorker.getRegistration();
+						return !!(r?.installing || r?.waiting || r?.active);
+					})
+				)
+				.toBe(false);
+		} finally {
+			fixture.stop();
+		}
+	});
+
+	test('a new build another window let in waits until nobody looks', async ({ page }) => {
+		const fixture = await installed(page);
+		try {
+			await page.reload();
+			await seen(page);
+			await page.evaluate(() => {
+				Object.assign(window, { mine: true });
+				navigator.serviceWorker.dispatchEvent(new Event('controllerchange'));
+			});
+			await page.waitForTimeout(500);
+			expect(await page.evaluate(() => 'mine' in window)).toBe(true);
+			const loaded = page.waitForEvent('load');
+			await page.evaluate(() => {
+				Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+				document.dispatchEvent(new Event('visibilitychange'));
+			});
+			await loaded;
+			expect(await page.evaluate(() => 'mine' in window)).toBe(false);
+		} finally {
+			fixture.stop();
+		}
+	});
+
 	test('a navigation answered 530 with no shell to serve gets the offline page', async ({
 		page
 	}) => {
