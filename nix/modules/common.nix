@@ -72,9 +72,10 @@ in
       example = "/run/agenix/coeus-read-key";
       description = ''
         File holding a second key (64 hex digits) that may only watch: the
-        machine's view, its history, generations and logs, never a deploy, a
-        cancel, a lookup, a catch-up, a reboot or an upload. It must differ
-        from `keyFile`; coeusd refuses to start otherwise.
+        machine's view, its history, generations, logs, vitals and the
+        commits it knows, never a deploy, a cancel, a lookup, a catch-up, a
+        reboot or an upload. It must differ from `keyFile`; coeusd refuses to
+        start otherwise.
       '';
     };
 
