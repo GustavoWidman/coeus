@@ -3,8 +3,10 @@
 //! in is not a route of this site ([super::signin])
 
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use axum::{
@@ -15,7 +17,9 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use log::warn;
+use eyre::{Result, eyre};
+use futures_util::future::join_all;
+use log::{debug, warn};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch};
@@ -28,7 +32,7 @@ use tower_http::{
 };
 
 use super::{
-    encoding,
+    derive, encoding,
     fleet::{Aggregator, FleetState, Input},
     jobs::{Jobs, Loss, Reading},
     logs,
@@ -36,9 +40,12 @@ use super::{
     session::Sessions,
     source::Source,
     stream::{self, Cursor, Masthead},
-    view::{DiffView, FleetEvent, Hello, LogEvent, SCHEMA, Viewer},
+    view::{
+        DeploymentDetail, DeploymentPage, DeploymentView, DiffView, FleetEvent, GenerationView,
+        GenerationsView, Hello, JobPage, LogEvent, SCHEMA, Viewer,
+    },
 };
-use crate::common::model::{Hostname, Timestamp};
+use crate::common::model::{Generation, Hostname, OrderId, Timestamp};
 
 /// who may read the fleet
 #[derive(Clone)]
@@ -77,13 +84,21 @@ pub struct Site {
 struct App {
     fleet: watch::Receiver<Arc<FleetState>>,
     hosts: Vec<Hostname>,
+    source: Source,
     jobs: Arc<Jobs>,
     build: String,
     served_by: Hostname,
     access: Access,
     push: Option<Push>,
     control: bool,
+    /// every machine's generations as last asked, and what the machine
+    /// reported of its system then
+    generations: Mutex<BTreeMap<Hostname, (Profile, Vec<Generation>)>>,
 }
+
+/// what a machine's list of generations changes with: its generation, what
+/// it runs, and whether that is what it booted or will boot
+type Profile = (Option<u32>, Option<String>, bool, bool);
 
 type Shared = Arc<App>;
 
@@ -91,7 +106,7 @@ impl Site {
     /// starts the aggregator over `hosts` and builds the site around it.
     /// views and links reach it through [Site::inputs]
     pub fn start(hosts: Vec<Hostname>, source: Source, settings: Settings) -> Self {
-        let jobs = Jobs::new(source);
+        let jobs = Jobs::new(source.clone());
         let aggregator = Aggregator::new(&hosts, jobs.clone());
         let (published, fleet) = watch::channel(Arc::new(aggregator.state().clone()));
         let (inputs, received) = mpsc::channel(256);
@@ -101,12 +116,14 @@ impl Site {
         let app = Arc::new(App {
             fleet: fleet.clone(),
             hosts,
+            source,
             jobs: jobs.clone(),
             build: settings.web_dir.as_deref().map_or_else(String::new, build),
             served_by: settings.served_by,
             access: settings.access,
             push: settings.push,
             control: settings.control,
+            generations: Mutex::default(),
         });
 
         let api = Router::new()
@@ -114,6 +131,10 @@ impl Site {
             .route("/stream", get(fleet_stream))
             .route("/push", get(push))
             .route("/machines/{host}/jobs/{id}", get(report))
+            .route("/deployments", get(deployments))
+            .route("/deployments/{order}", get(deployment))
+            .route("/machines/{host}/jobs", get(machine_jobs))
+            .route("/machines/{host}/generations", get(generations))
             .route("/machines/{host}/jobs/{id}/log", get(log))
             .route("/machines/{host}/jobs/{id}/log/live", get(live_log))
             .route("/machines/{host}/jobs/{id}/diff", get(diff))
@@ -251,6 +272,124 @@ async fn report(
     }
 }
 
+/// which page of a list a browser asks for, `before` being the last of the
+/// page it has
+#[derive(Deserialize)]
+struct Page<T> {
+    before: Option<T>,
+    limit: Option<usize>,
+}
+
+impl<T> Page<T> {
+    const MOST: usize = 50;
+
+    fn limit(&self) -> usize {
+        self.limit.unwrap_or(20).clamp(1, Self::MOST)
+    }
+}
+
+async fn deployments(
+    _: Signed,
+    State(app): State<Shared>,
+    Query(page): Query<Page<Timestamp>>,
+) -> Json<DeploymentPage> {
+    let state = app.fleet.borrow().clone();
+    let (orders, more) = state.past.orders_page(page.before, page.limit());
+    let fleet = state.fleet();
+    let mut deployments: Vec<DeploymentView> = orders
+        .into_iter()
+        .filter_map(|order| fleet.deployment(order))
+        .collect();
+    for deployment in &mut deployments {
+        app.tell(deployment);
+    }
+    Json(DeploymentPage {
+        commits: fleet.named(&deployments),
+        deployments,
+        more,
+    })
+}
+
+async fn deployment(
+    _: Signed,
+    State(app): State<Shared>,
+    Segments(order): Segments<String>,
+) -> Response {
+    let state = app.fleet.borrow().clone();
+    let order = order.parse::<OrderId>().ok();
+    let Some(mut deployment) = order.and_then(|order| state.fleet().deployment(order.0)) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+
+    let changed = deployment.rows.iter().filter_map(|row| {
+        let job = row.job.as_ref().filter(|job| derive::may_have_diff(job))?;
+        Some(app.changes(row.host.clone(), job.id))
+    });
+    let changes: Vec<(Hostname, DiffView)> =
+        join_all(changed).await.into_iter().flatten().collect();
+    app.tell(&mut deployment);
+    Json(DeploymentDetail {
+        commits: state.fleet().named(std::slice::from_ref(&deployment)),
+        changes: derive::fleet_changes(changes),
+        deployment,
+    })
+    .into_response()
+}
+
+async fn machine_jobs(
+    _: Signed,
+    State(app): State<Shared>,
+    Segments(host): Segments<String>,
+    Query(page): Query<Page<u64>>,
+) -> Response {
+    let state = app.fleet.borrow().clone();
+    let host = app.machine(&host);
+    let Some((place, host)) = host.and_then(|host| Some((state.place(&host)?, host))) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let (jobs, more) = state.past.page(place, page.before, page.limit());
+    let jobs = jobs.iter().map(|job| {
+        let mut job = (**job).clone();
+        if let Some(facts) = app.jobs.facts(&host, job.id) {
+            derive::tell(&mut job, &facts);
+        }
+        job
+    });
+    let jobs = jobs.collect();
+    Json(JobPage { jobs, more }).into_response()
+}
+
+async fn generations(
+    _: Signed,
+    State(app): State<Shared>,
+    Segments(host): Segments<String>,
+) -> Response {
+    let Some(host) = app.machine(&host) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let generations = match app.generations(&host).await {
+        Ok(generations) => generations,
+        Err(error) => {
+            return (StatusCode::BAD_GATEWAY, format!("{error:#}")).into_response();
+        }
+    };
+
+    let state = app.fleet.borrow().clone();
+    let source = |toplevel: &str| state.past.built(state.place(&host)?, toplevel).cloned();
+    let generations = generations
+        .into_iter()
+        .map(|generation| GenerationView {
+            number: generation.number,
+            source: source(generation.toplevel.as_str()),
+            toplevel: generation.toplevel.into(),
+            created_at: generation.created_at,
+            current: generation.current,
+            booted: generation.booted,
+        })
+        .collect();
+    Json(GenerationsView { generations }).into_response()
+}
+
 async fn log(
     _: Signed,
     State(app): State<Shared>,
@@ -301,6 +440,62 @@ async fn diff(
 }
 
 impl App {
+    /// how long a deployment's page waits for what a machine changed
+    const PATIENCE: Duration = Duration::from_secs(4);
+
+    /// adds what the logs of a deployment's jobs told, for those older than
+    /// the ones the aggregator looks after
+    fn tell(&self, deployment: &mut DeploymentView) {
+        for row in &mut deployment.rows {
+            if let Some(job) = &mut row.job
+                && let Some(facts) = self.jobs.facts(&row.host, job.id)
+            {
+                derive::tell(job, &facts);
+            }
+        }
+    }
+
+    /// the packages a job changed on `host`, unless its log cannot be read
+    /// soon
+    async fn changes(&self, host: Hostname, job: u64) -> Option<(Hostname, DiffView)> {
+        let read = tokio::time::timeout(Self::PATIENCE, self.jobs.open(&host, job)).await;
+        let read = read.map_err(|_| eyre!("no answer within {:?}", Self::PATIENCE));
+        match read.and_then(|read| Ok(read?)) {
+            Ok(reading) => Some((host, DiffView::from(reading.diff()?))),
+            Err(error) => {
+                debug!("cannot tell what job {job} changed on {host}: {error:#}");
+                None
+            }
+        }
+    }
+
+    /// `host`'s generations, asked for again only once its system changed,
+    /// and so still known while it is out of reach
+    async fn generations(&self, host: &Hostname) -> Result<Vec<Generation>> {
+        let state = self.fleet.borrow().clone();
+        let card = state.place(host).map(|place| &state.machines[place].value);
+        let profile: Option<Profile> = card.and_then(|card| card.state.as_ref()).map(|machine| {
+            (
+                machine.generation,
+                machine.current.clone(),
+                machine.pending_boot,
+                machine.reboot_required,
+            )
+        });
+        if let Some((known, generations)) = self.generations.lock().unwrap().get(host)
+            && Some(known) == profile.as_ref()
+        {
+            return Ok(generations.clone());
+        }
+
+        let generations = self.source.generations(host).await?;
+        if let Some(profile) = profile {
+            let known = (profile, generations.clone());
+            self.generations.lock().unwrap().insert(host.clone(), known);
+        }
+        Ok(generations)
+    }
+
     fn machine(&self, name: &str) -> Option<Hostname> {
         self.hosts
             .iter()
