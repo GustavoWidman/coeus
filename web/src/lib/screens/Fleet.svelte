@@ -259,10 +259,6 @@
 		align-items: start;
 	}
 
-	.dial {
-		container: dial / inline-size;
-	}
-
 	.tell {
 		display: grid;
 		gap: 22px;

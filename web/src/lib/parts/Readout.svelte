@@ -75,26 +75,4 @@
 		font-size: var(--s3);
 		color: var(--mute);
 	}
-
-	@container dial (min-width: 690px) {
-		.read {
-			max-width: 56%;
-		}
-
-		b {
-			font-size: 84px;
-		}
-
-		.word {
-			font-size: 52px;
-		}
-
-		.line {
-			font-size: 19px;
-		}
-
-		.dim {
-			font-size: 16px;
-		}
-	}
 </style>

@@ -1,6 +1,5 @@
 <!--
-	Machines around one ring, always in the same places. Where there is room each has its name
-	and what it does written beside it, otherwise its name runs along the ring.
+	Machines around one ring, always in the same places, the name of each along its part.
 -->
 <script lang="ts" module>
 	import type { Stand } from './geometry.ts';
@@ -29,10 +28,7 @@
 		sectors,
 		label,
 		children,
-		peek = $bindable(null),
-		beside = false,
-		picked,
-		pick
+		peek = $bindable(null)
 	}: {
 		sectors: Sector[];
 		label: string;
@@ -40,11 +36,6 @@
 		children: Snippet;
 		/** the machine pointed at */
 		peek?: string | null;
-		/** names stand beside the ring where it is wide enough */
-		beside?: boolean;
-		/** the machines chosen, where the dial is there to choose them */
-		picked?: ReadonlySet<string>;
-		pick?: (name: string) => void;
 	} = $props();
 
 	const id = $props.id();
@@ -65,17 +56,6 @@
 	);
 	const names = $derived(placed.map((p) => along(p.name, p.mid, step / 2)));
 
-	/** where a name beside the ring goes: its side, and its place in percent */
-	const spots = $derived(
-		placed.map(({ mid }) => {
-			const x = Math.sin((mid * Math.PI) / 180);
-			const y = -Math.cos((mid * Math.PI) / 180);
-			const side = x > 0.2 ? 'r' : x < -0.2 ? 'l' : y < 0 ? 'u' : 'd';
-			const at = (v: number) => (50 + (v * 17700) / 402).toFixed(2);
-			return { side, left: `${at(x)}%`, top: `${at(y)}%` };
-		})
-	);
-
 	/** the machine whose part of the ring is under a point of the window */
 	function under(el: Element, x: number, y: number): string | null {
 		const box = el.getBoundingClientRect();
@@ -89,7 +69,6 @@
 
 	/** a finger that rests on the ring reads the machine under it, and slides from one to the next */
 	function touch(el: HTMLElement) {
-		if (pick) return;
 		let start: { x: number; y: number } | null = null;
 		let reading = false;
 		let timer: ReturnType<typeof setTimeout> | undefined;
@@ -141,7 +120,7 @@
 	}
 
 	const over = (e: PointerEvent) => {
-		if (e.pointerType !== 'mouse' || pick) return;
+		if (e.pointerType !== 'mouse') return;
 		const on = e.target instanceof Element ? e.target.closest('[data-name]') : null;
 		peek = on?.getAttribute('data-name') ?? null;
 	};
@@ -154,14 +133,10 @@
 	function keys(e: KeyboardEvent) {
 		const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
 		const el = e.currentTarget as Element;
-		if (by) {
-			const all = [...(el.parentElement?.querySelectorAll<SVGElement>('.sec') ?? [])];
-			all[(all.indexOf(el as SVGElement) + by + all.length) % all.length].focus();
-			e.preventDefault();
-		} else if (pick && (e.key === ' ' || e.key === 'Enter')) {
-			e.preventDefault();
-			pick(el.getAttribute('data-name')!);
-		}
+		if (!by) return;
+		const all = [...(el.parentElement?.querySelectorAll<SVGElement>('.sec') ?? [])];
+		all[(all.indexOf(el as SVGElement) + by + all.length) % all.length].focus();
+		e.preventDefault();
 	}
 </script>
 
@@ -183,7 +158,6 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	class="dial"
-	class:beside
 	{@attach touch}
 	onpointerover={over}
 	onpointerleave={() => (peek = null)}
@@ -193,56 +167,21 @@
 >
 	<svg viewBox="{-HALF} {-HALF} {HALF * 2} {HALF * 2}" role="group" aria-label={label}>
 		{#each sectors as s, i (s.name)}
-			{@const dim = !!peek && peek !== s.name}
-			{#if pick}
-				<g
-					class="sec"
-					class:unpicked={!picked?.has(s.name)}
-					role="checkbox"
-					tabindex="0"
-					aria-checked={picked?.has(s.name) ?? false}
-					aria-label={s.name}
-					data-name={s.name}
-					onclick={() => pick(s.name)}
-					onkeydown={keys}
-				>
-					{@render part(i)}
-				</g>
-			{:else}
-				<a
-					class="sec"
-					class:dim
-					href={s.href}
-					data-name={s.name}
-					aria-label="{s.name}, {s.line}"
-					onkeydown={keys}
-				>
-					{@render part(i)}
-				</a>
-			{/if}
+			<a
+				class="sec"
+				class:dim={!!peek && peek !== s.name}
+				href={s.href}
+				data-name={s.name}
+				aria-label="{s.name}, {s.line}"
+				onkeydown={keys}
+			>
+				{@render part(i)}
+			</a>
 		{/each}
 	</svg>
 	{#each rings as ring, i (sectors[i].name)}
 		{#if ring.hand && !ring.hand.stopped}<Hand hand={ring.hand} width={ring.width} />{/if}
 	{/each}
-	{#if beside}
-		<div class="calls" aria-hidden="true">
-			{#each sectors as s, i (s.name)}
-				<a
-					class="call {spots[i].side}"
-					class:dim={!!peek && peek !== s.name}
-					style:left={spots[i].left}
-					style:top={spots[i].top}
-					href={s.href}
-					tabindex="-1"
-					data-name={s.name}
-				>
-					<b>{s.name}</b>
-					<span class={s.stand.state}>{s.line}</span>
-				</a>
-			{/each}
-		</div>
-	{/if}
 	<div class="mid">{@render children()}</div>
 </div>
 
@@ -273,19 +212,12 @@
 		fill: transparent;
 	}
 
-	.drawn,
-	.call {
+	.drawn {
 		transition: opacity var(--t1) var(--e);
 	}
 
-	.dim .drawn,
-	.dim.call,
-	.unpicked .drawn {
+	.dim .drawn {
 		opacity: 0.28;
-	}
-
-	.unpicked .drawn {
-		opacity: 0.35;
 	}
 
 	.focus {
@@ -326,10 +258,6 @@
 		fill: var(--mute);
 	}
 
-	.calls {
-		display: none;
-	}
-
 	.mid {
 		position: absolute;
 		inset: 0;
@@ -341,63 +269,5 @@
 
 	.mid > :global(*) {
 		pointer-events: auto;
-	}
-
-	/* a pointer on the way to the middle crosses no name */
-	.call {
-		position: absolute;
-		display: grid;
-		white-space: nowrap;
-		line-height: 1.35;
-	}
-
-	.call b {
-		font-size: 16px;
-		font-weight: 600;
-	}
-
-	.call span {
-		color: var(--mute);
-	}
-
-	.call .running {
-		color: var(--acc-t);
-	}
-
-	.call .failed {
-		color: var(--bad-t);
-	}
-
-	.r {
-		transform: translateY(-50%);
-	}
-
-	.l {
-		text-align: right;
-		transform: translate(-100%, -50%);
-	}
-
-	.u {
-		text-align: center;
-		transform: translate(-50%, -100%);
-	}
-
-	.d {
-		text-align: center;
-		transform: translateX(-50%);
-	}
-
-	@container dial (min-width: 690px) {
-		.beside {
-			width: 600px;
-		}
-
-		.beside .name {
-			display: none;
-		}
-
-		.calls {
-			display: block;
-		}
 	}
 </style>

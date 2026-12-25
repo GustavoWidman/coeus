@@ -359,7 +359,6 @@
 		.big {
 			width: min(100%, 44vh);
 			margin: 8px auto -8px;
-			container: dial / inline-size;
 		}
 
 		.chart h2 {
