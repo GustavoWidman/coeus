@@ -168,7 +168,7 @@ async fn a_log_resumes_from_the_offset_its_last_message_named() {
     let lines = first.until(|message| message.event == "lines").await;
     let before = texts(&lines);
     assert!(
-        before.iter().any(|text| text.starts_with("runner started")),
+        before.iter().any(|text| text.ends_with("took the job")),
         "{before:?}"
     );
     let offset = lines.last().unwrap().id.clone();
