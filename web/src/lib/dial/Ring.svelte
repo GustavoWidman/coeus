@@ -2,13 +2,9 @@
 <script lang="ts">
 	import { INNER, OUTER, type Ring } from './geometry.ts';
 
-	let {
-		ring,
-		inner = INNER,
-		outer = OUTER
-	}: { ring: Ring; inner?: number; outer?: number } = $props();
+	let { ring }: { ring: Ring } = $props();
 
-	const length = $derived(outer - inner);
+	const length = OUTER - INNER;
 	const hand = $derived(ring.hand?.stopped ? ring.hand : null);
 </script>
 
@@ -22,12 +18,12 @@
 {/if}
 {#if hand}
 	<g class="tick t-{hand.tint}" transform="rotate({hand.angle.toFixed(2)})">
-		<path stroke-width={ring.width} d="M0 {-inner + length * 0.5}V{-outer - length * 0.16}" />
+		<path stroke-width={ring.width} d="M0 {-INNER + length * 0.5}V{-OUTER - length * 0.16}" />
 		{#if hand.wrong}
 			<path
 				class="x"
 				d="M-4.5 -4.5l9 9m0 -9l-9 9"
-				transform="translate(0 {-inner + length * 0.5 + 11}) rotate({(-hand.angle).toFixed(1)})"
+				transform="translate(0 {-INNER + length * 0.5 + 11}) rotate({(-hand.angle).toFixed(1)})"
 			/>
 		{/if}
 	</g>

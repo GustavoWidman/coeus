@@ -84,6 +84,12 @@ export function back() {
 	else if (up) go(up, { replace: true });
 }
 
+/** names the line of a log picked in the address, so the address can be handed on */
+export function mark(line: number | null) {
+	if (route.screen !== 'job') return;
+	history.replaceState(history.state, '', href({ ...route, line: line ?? undefined }));
+}
+
 addEventListener('popstate', (event) => {
 	scrolled.set(at.key, scrollY);
 	const state: Entry = event.state ?? { key: fresh(), depth: 0, back: null };
@@ -115,8 +121,8 @@ export const nav = {
 		const up = parent(route);
 		return up && (at.depth > 0 && at.back ? at.back : name(up));
 	},
-	/** the entry shown, for what a screen keeps only while it is open */
-	get key() {
-		return at.key;
+	/** the entry was open before, so its page stands where it was left */
+	get returned() {
+		return scrolled.has(at.key);
 	}
 };

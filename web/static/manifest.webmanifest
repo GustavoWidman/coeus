@@ -1,7 +1,7 @@
 {
 	"name": "coeus",
 	"short_name": "coeus",
-	"description": "the fleet, live",
+	"description": "what the fleet runs and what it is doing",
 	"id": "/",
 	"start_url": "/",
 	"scope": "/",

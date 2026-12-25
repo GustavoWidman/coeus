@@ -1,148 +1,496 @@
+<!-- One machine: what it runs, how loaded it is, what it did, and what it can go back to. -->
 <script lang="ts">
-	import { ago, hms, num, short, source } from '#lib/derive/format.ts';
-	import { status } from '#lib/derive/status.ts';
-	import { enter, ghost } from '#lib/motion/flip.ts';
+	import Act from '#lib/control/Act.svelte';
+	import { catchUp, orders, reboot, rollback } from '#lib/control/orders.svelte.ts';
+	import { sheet } from '#lib/control/sheet.svelte.ts';
+	import { generations, olderJobs } from '#lib/data/past.ts';
+	import { ago, clock, day, share, short, span, time } from '#lib/derive/format.ts';
+	import { cause, doing, elapsed, eta, stateOf, usual, went } from '#lib/derive/job.ts';
+	import { behind, past, reboots, status } from '#lib/derive/machine.ts';
+	import { also, changes, kind, title } from '#lib/derive/source.ts';
+	import Gauge from '#lib/dial/Gauge.svelte';
+	import Glyph from '#lib/dial/Glyph.svelte';
+	import JobDial from '#lib/dial/JobDial.svelte';
+	import { nav } from '#lib/nav/router.svelte.ts';
+	import { href, type Route } from '#lib/nav/routes.ts';
+	import Cause from '#lib/parts/Cause.svelte';
+	import Readout from '#lib/parts/Readout.svelte';
+	import Screen from '#lib/shell/Screen.svelte';
 	import { fleet } from '#lib/stream/fleet.svelte.ts';
 	import { now } from '#lib/time/now.svelte.ts';
-	import Dot from '#lib/ui/Dot.svelte';
-	import Label from '#lib/ui/Label.svelte';
-	import Tick from '#lib/ui/Tick.svelte';
-	import JobRow from './JobRow.svelte';
-	import RunSection from './RunSection.svelte';
+	import { width } from '#lib/ui/width.svelte.ts';
+	import type { GenerationView, Hostname, JobCard } from '#lib/wire/types.ts';
 
-	let { host }: { host: string } = $props();
-
+	const host = (nav.route as Extract<Route, { screen: 'machine' }>).host as Hostname;
 	const card = $derived(fleet.machine(host));
+	const s = $derived(card && status(card, fleet.progress[host], now.ms));
 	const st = $derived(card?.state ?? null);
-	const s = $derived(card && status(card, fleet.progress[card.host], now.ms));
-	/** the job the run section shows: the running one, else the one about to start */
-	const job = $derived(st?.running ?? st?.next ?? null);
-	const queued = $derived(st?.running ? st.next : null);
-	const store = $derived.by(() => {
-		const name = st?.current?.slice('/nix/store/'.length) ?? '';
-		const dash = name.indexOf('-');
-		return { hash: name.slice(0, 8), name: name.slice(dash + 1) };
+	const v = $derived(fleet.vitals[host]);
+	const awake = $derived(card?.link.kind === 'connected');
+	const usually = $derived(usual(st ? past(st) : []));
+	const busy = $derived(!!st && (!!st.running || !!st.next));
+	const late = $derived(behind(st));
+
+	const older = olderJobs(host);
+	const near = $derived(st ? past(st) : []);
+	const jobs = $derived.by(() => {
+		const known = new Set(near.map((j) => j.id));
+		return [...near, ...older.items.filter((j) => !known.has(j.id))].sort((a, b) => b.id - a.id);
 	});
+
+	const kept = generations(host);
+	$effect(() => {
+		// a new one appears as the machine switches to it
+		void st?.generation;
+		if (awake) void kept.load();
+	});
+	let every = $state(false);
+	const FEW = 5;
+	const all = $derived(kept.value?.generations ?? []);
+	const shown = $derived(every ? all : all.slice(0, FEW));
+
+	const reason = $derived.by(() => {
+		if (card?.link.kind !== 'unreachable' || card.link.reason.kind === 'offline') return '';
+		return card.link.reason.detail;
+	});
+
+	const runs = $derived.by(() => {
+		const d = st?.deployed;
+		if (!d) return st?.generation ? { name: `generation ${st.generation}`, rev: '' } : null;
+		return {
+			name: title(d, fleet.commits),
+			rev: also(d, fleet.commits) && d.kind === 'git' ? short(d.rev) : ''
+		};
+	});
+	const facts = $derived.by((): [string, string][] => {
+		if (!st) return [];
+		const { follow } = st;
+		const out: [string, string][] = [];
+		if (follow)
+			out.push([
+				'follows',
+				`${follow.git_ref}${follow.paused ? ', stopped for now' : late === null ? '' : late ? `, ${late} behind` : ', current'}`
+			]);
+		out.push(['system', st.system]);
+		out.push(['coeus', st.version]);
+		if (awake && v)
+			out.push(['up', `${span(now.ms - v.booted_at)}, since ${day(v.booted_at, now.ms)}`]);
+		return out;
+	});
+
+	const cut = $derived(s && (s.state === 'failed' || s.state === 'rolled back') ? s.job : null);
+
+	const old = (g: GenerationView) =>
+		[g.current && 'running', g.booted && !g.current && 'booted'].filter(Boolean).join(', ');
+	const line = (job: JobCard) =>
+		['failed', 'rolled back'].includes(stateOf(job))
+			? (cause(job) ?? went(job, now.ms))
+			: went(job, now.ms);
+	const locked = $derived(busy ? 'after this job' : !awake ? 'out of reach' : '');
 </script>
 
-{#if card && s}
-	<div class="ctr">
-		<div class="lt">
-			<div class="kicker">{st ? `${st.platform} · ${st.system}` : 'machine'}</div>
-			<h1>{host}</h1>
-			<p class="status">
-				<Dot s={s.dot} /><span>
-					{s.text}{#if s.builds}{' · '}<span class="mono">
-							<Tick v={num(s.builds.done)} /><span class="m">/{num(s.builds.expected)}</span>
-						</span>{/if}
-				</span>
-			</p>
-		</div>
-		<div class="mbody">
-			{#if job}
-				{#key job.id}<RunSection host={card.host} {job} />{/key}
-			{:else}
-				<section class="sec" data-key="idle" in:enter out:ghost>
-					<Label a="Running" />
-					<p class="empty">
-						{#if card.link.kind === 'unreachable'}
-							{card.link.reason.kind === 'offline'
-								? `Asleep since ${hms(st?.seen_at ?? card.link.since)}. coeusd catches up to ${st?.follow?.git_ref ?? 'deployed'} when the machine wakes.`
-								: `Out of reach since ${hms(card.link.since)}: ${card.link.reason.detail}.`}
-						{:else if !st}
-							Not reached yet.
-						{:else if st.follow}
-							Idle. coeusd follows {st.follow.git_ref} and starts a job when it moves.
-						{:else}
-							Idle.
-						{/if}
-					</p>
-				</section>
+{#snippet offers()}
+	{#if orders.on && awake}
+		<div class="acts offers">
+			<button class="btn" onclick={() => sheet.open({ hosts: [host] })}>deploy to {host}</button>
+			{#if late && st?.follow}
+				<Act act="catch up {host}" label="catch up" run={() => catchUp(host)} pending="looking" />
 			{/if}
-			<section class="sec half" data-key="q">
-				<Label a="Queue">{queued ? 1 : 0}</Label>
-				{#if queued}
-					<ul class="jobs"><JobRow host={card.host} job={queued} moves={false} /></ul>
-				{:else}
-					<p class="empty">Nothing queued.</p>
-				{/if}
-			</section>
-			{#if st}
-				<section class="sec half" data-key="gen">
-					<Label a="Generation" />
-					<dl class="kv">
-						<div>
-							<dt>generation</dt>
-							<dd class="big">
-								{#if st.generation !== null}<Tick v={st.generation} />{:else}—{/if}
-							</dd>
-						</div>
-						<div>
-							<dt>store path</dt>
-							<dd>
-								{#if st.current}<span class="m">/nix/store/</span>{store.hash}<span class="m">
-										…-{store.name}
-									</span>{:else}—{/if}
-							</dd>
-						</div>
-						<div>
-							<dt>source</dt>
-							<dd>{st.deployed ? source(st.deployed) : '—'}</dd>
-						</div>
-						<div>
-							<dt>follows</dt>
-							<dd>
-								{#if !st.follow}—{:else if st.follow.paused}<span class="w">
-										paused
-									</span>{st.deployed ? ` · ${source(st.deployed)} holds it` : ''}{:else}{st.follow
-										.git_ref}{#if st.follow.latest}{` → ${short(st.follow.latest.rev)} `}<span
-											class="m"
-										>
-											· committed {ago(st.follow.latest.committed_at, now.ms)}
-										</span>{/if}{/if}
-							</dd>
-						</div>
-						<div>
-							<dt>boot</dt>
-							<dd>
-								{#if st.reboot_required}<span class="w">
-										reboot required
-									</span>{:else if st.pending_boot}<span class="w">pending boot</span>
-									<span class="m">
-										· generation {st.generation} on next boot
-									</span>{:else}current{/if}
-							</dd>
-						</div>
-						<div>
-							<dt>coeusd</dt>
-							<dd>
-								{st.version}
-								<span class="m">
-									· {card.link.kind === 'connected'
-										? 'reachable'
-										: `seen ${ago(st.seen_at, now.ms)}`}
-								</span>
-							</dd>
-						</div>
+		</div>
+	{/if}
+{/snippet}
+
+{#snippet gauges()}
+	{#if v}
+		{@const memory = share(v.memory_used, v.memory_total)}
+		{@const disk = share(v.disk_used, v.disk_total)}
+		<div class="gauges">
+			{#if awake}
+				<Gauge
+					name="cpu"
+					share={v.cpu}
+					value="{Math.round(v.cpu * 100)}%"
+					of="of {v.cores} cores"
+					blocks={v.cores <= 16 ? v.cores : 8}
+				/>
+				<Gauge
+					name="memory"
+					share={v.memory_used / v.memory_total}
+					value={memory[0]}
+					of={memory[1]}
+				/>
+			{/if}
+			<Gauge name="disk" share={v.disk_used / v.disk_total} value={disk[0]} of={disk[1]} />
+		</div>
+	{/if}
+{/snippet}
+
+<Screen title={host} narrow>
+	{#if !card || !s}
+		<h1>{host}</h1>
+		<p class="sub empty">The fleet has no machine of this name.</p>
+	{:else}
+		<header>
+			<div>
+				<h1>{host}</h1>
+				<p class="state">
+					<Glyph state={s.state} share={s.share} />
+					<span class:run={s.state === 'running'}>{s.line}</span>
+					{#if reboots(st) && s.line !== 'waits for a reboot'}<span class="sub">
+							, waits for a reboot
+						</span>{/if}
+				</p>
+				{#if reason}<p class="sub">{reason}</p>{/if}
+			</div>
+			{#if !width.phone}{@render offers()}{/if}
+		</header>
+
+		{#if st?.running && s.reading}
+			{@const job = st.running}
+			<a class="running" href={href({ screen: 'job', host, job: job.id })}>
+				<div class="dial">
+					<JobDial {job} reading={s.reading} {usually} label="{host} is {doing(s.reading)}">
+						<Readout
+							figure={clock(elapsed(job, now.ms))}
+							line={doing(s.reading)}
+							tint="running"
+							under={eta(s.reading)}
+						/>
+					</JobDial>
+				</div>
+				<div>
+					<h2>job {job.id}</h2>
+					<p>{title(job.source, fleet.commits)}</p>
+					<p class="sub">{kind(job.action, job.source)}, open it to read the log</p>
+				</div>
+			</a>
+		{/if}
+		{#if cut}<div class="cut"><Cause {host} job={cut} /></div>{/if}
+
+		{#if width.phone}{@render offers()}{/if}
+
+		{#if runs}
+			<div class="two block">
+				<section>
+					<h2>runs</h2>
+					<p class="what">
+						{runs.name}{#if runs.rev}<span class="mono sub">{runs.rev}</span>{/if}
+					</p>
+					<dl class="facts">
+						{#each facts as [name, value] (name)}
+							<div>
+								<dt>{name}</dt>
+								<dd>{value}</dd>
+							</div>
+						{/each}
 					</dl>
 				</section>
-				<section class="sec" data-key="hist">
-					<Label a="History">last {st.recent.length}</Label>
-					<ul class="jobs">
-						{#each st.recent as j (j.id)}
-							<JobRow host={card.host} job={j} />
-						{/each}
-					</ul>
-				</section>
-			{/if}
-		</div>
-	</div>
-{:else if fleet.ready}
-	<div class="ctr">
-		<div class="lt">
-			<div class="kicker">machine</div>
-			<h1>{host}</h1>
-			<p class="sub">No machine by this name is in the fleet.</p>
-		</div>
-	</div>
-{/if}
+				{@render gauges()}
+			</div>
+		{/if}
+
+		{#if jobs.length}
+			<section class="block">
+				<h2>jobs</h2>
+				<ul class="jobs">
+					{#each jobs as job (job.id)}
+						<li>
+							<a href={href({ screen: 'job', host, job: job.id })}>
+								<Glyph state={stateOf(job)} />
+								<span class="main">
+									<b>{title(job.source, fleet.commits)}</b>
+									<span class="sub">
+										{changes(job.action) ? '' : 'preview, '}{line(job)}
+									</span>
+								</span>
+								<span class="sub end">{ago(job.finished_at ?? job.ordered_at, now.ms)}</span>
+							</a>
+						</li>
+					{/each}
+				</ul>
+				{#if older.more && awake}
+					<button class="in more" disabled={older.loading} onclick={() => older.next(jobs.at(-1))}>
+						{older.loading ? 'reading older jobs' : 'older jobs'}
+					</button>
+				{/if}
+				{#if older.problem}<p class="sub">{older.problem}</p>{/if}
+			</section>
+		{/if}
+
+		{#if all.length}
+			<section class="block">
+				<h2>generations</h2>
+				<ul class="gens">
+					{#each shown as g (g.number)}
+						<li>
+							<b class="number">{g.number}</b>
+							<span class="main">
+								<span>{g.source ? title(g.source, fleet.commits) : 'not deployed by coeus'}</span>
+								<span class="sub">
+									{#if old(g)}<span class="tag">{old(g)}</span>,
+									{/if}{day(g.created_at, now.ms)} at {time(
+										g.created_at
+									)}{#if g.source?.kind === 'git'}, <span class="mono">
+											{short(g.source.rev)}
+										</span>{/if}
+								</span>
+							</span>
+							{#if orders.on && !g.current}
+								<Act
+									act="roll back {host} {g.number}"
+									label="roll back to {g.number}"
+									run={() => rollback(host, g.number)}
+									disabled={!!locked}
+									hold
+								/>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+				{#if !every && all.length > FEW}
+					<button class="in more" onclick={() => (every = true)}>
+						all {all.length} generations
+					</button>
+				{/if}
+			</section>
+		{:else if kept.problem && awake}
+			<section class="block">
+				<h2>generations</h2>
+				<p class="sub">They could not be read: {kept.problem}.</p>
+			</section>
+		{/if}
+
+		{#if orders.on}
+			<section class="block last">
+				<div>
+					<h2>reboot</h2>
+					<p class="sub">
+						{#if reboots(st)}{st?.reboot_required
+								? 'Its new kernel runs only after one.'
+								: 'What was deployed runs only after one.'}{:else}Nothing waits for one.{/if}
+						{#if locked}Possible {locked === 'out of reach' ? `once ${host} is back` : locked}.{/if}
+					</p>
+				</div>
+				<Act
+					act="reboot {host}"
+					label="reboot {host}"
+					run={() => reboot(host)}
+					pending="rebooting"
+					disabled={!!locked}
+					hold
+				/>
+			</section>
+		{/if}
+	{/if}
+</Screen>
+
+<style>
+	header {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 24px;
+	}
+
+	.state {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		margin-top: 6px;
+	}
+
+	.state .sub {
+		margin-left: -9px;
+	}
+
+	.empty {
+		margin-top: 8px;
+	}
+
+	.running {
+		display: grid;
+		grid-template-columns: 300px minmax(0, 1fr);
+		gap: 32px;
+		align-items: center;
+		margin-top: 20px;
+	}
+
+	.cut {
+		margin-top: 24px;
+	}
+
+	.dial {
+		container: dial / inline-size;
+	}
+
+	.what {
+		font-weight: 500;
+		text-wrap: pretty;
+	}
+
+	.what .sub {
+		margin-left: 9px;
+		font-weight: 400;
+	}
+
+	h2 {
+		margin-bottom: 8px;
+	}
+
+	.facts {
+		margin-top: 10px;
+	}
+
+	.gauges {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 132px));
+		justify-content: space-between;
+		align-content: center;
+		gap: 14px;
+	}
+
+	.jobs li {
+		border-top: 1px solid var(--rule);
+	}
+
+	.jobs a {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		gap: 0 12px;
+		padding: 9px 10px;
+		margin: 0 -10px;
+		border-radius: var(--r1);
+	}
+
+	.jobs :global(.glyph) {
+		margin-top: 1px;
+	}
+
+	.main {
+		display: grid;
+		min-width: 0;
+	}
+
+	.main b {
+		font-weight: 500;
+	}
+
+	.main > * {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.end {
+		white-space: nowrap;
+	}
+
+	.more {
+		padding: 12px 0;
+		font-weight: 500;
+	}
+
+	.gens li {
+		display: grid;
+		grid-template-columns: 52px minmax(0, 1fr) auto;
+		gap: 4px 12px;
+		align-items: center;
+		min-height: 58px;
+		padding: 8px 0;
+		border-top: 1px solid var(--rule);
+	}
+
+	.number {
+		font-weight: 600;
+	}
+
+	.tag {
+		color: var(--ink);
+		font-weight: 500;
+	}
+
+	.last {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 16px 24px;
+	}
+
+	.last h2 {
+		margin-bottom: 2px;
+	}
+
+	@media (hover: hover) {
+		.jobs a:hover {
+			background: var(--press);
+		}
+	}
+
+	@media (max-width: 820px) {
+		h1 {
+			font-size: 30px;
+		}
+
+		.running {
+			display: block;
+			margin-top: 4px;
+		}
+
+		.offers {
+			margin-top: 24px;
+		}
+
+		.running .dial {
+			width: min(100%, 44vh);
+			margin: 0 auto;
+		}
+
+		.running > :last-child {
+			text-align: center;
+		}
+
+		.gauges {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+			gap: 10px;
+			padding-top: 28px;
+		}
+
+		.jobs a {
+			margin: 0;
+			padding: 12px 0;
+		}
+
+		.jobs a:active {
+			opacity: 0.5;
+		}
+
+		.main > * {
+			white-space: normal;
+			display: -webkit-box;
+			-webkit-box-orient: vertical;
+			-webkit-line-clamp: 2;
+			line-clamp: 2;
+		}
+
+		.main .sub {
+			font-size: 15px;
+		}
+
+		.gens li {
+			grid-template-columns: minmax(0, 1fr) auto;
+			padding: 12px 0;
+		}
+
+		.gens .main {
+			grid-area: 2 / 1 / auto / 3;
+		}
+
+		.gens .number {
+			font-size: 20px;
+		}
+
+		.last {
+			display: grid;
+		}
+	}
+</style>

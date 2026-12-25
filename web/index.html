@@ -3,18 +3,20 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-		<!-- frame-ancestors has no effect in a meta, so the server sends it as a header. Sign-in
-		     reaches the serving hosts on their tailnet names. -->
+		<!-- frame-ancestors has no effect in a meta, so the server sends it as a header. Signing in
+		     and orders reach the serving hosts on their tailnet names. -->
 		<meta
 			http-equiv="Content-Security-Policy"
 			content="default-src 'self'; script-src 'self'; connect-src 'self' https://*.ts.net:45730; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
 		/>
 		<meta name="apple-mobile-web-app-capable" content="yes" />
 		<meta name="mobile-web-app-capable" content="yes" />
-		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+		<!-- black-translucent would have iOS blur the top of the page and leave a gap under it -->
+		<meta name="apple-mobile-web-app-status-bar-style" content="default" />
 		<meta name="apple-mobile-web-app-title" content="coeus" />
 		<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f6f3" />
 		<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b0c" />
+		<script src="/theme.js"></script>
 		<link
 			rel="preload"
 			href="/node_modules/@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2"
