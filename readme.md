@@ -312,6 +312,16 @@ a daemon can accept a second key, `read_key_file` (`readKeyFile` in the module),
 
 ## the dashboard
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dashboard-dark.webp">
+  <img src="docs/dashboard-light.webp" alt="the dashboard on a desktop, halfway through a rollout to a simulated fleet of six: a dial with a stretch of marks for each machine, lab filling up blue at 211 of 388 builds and desktop-nixos stopped in red, the failed build and two waiting reboots beside it, and every machine's job on one clock below">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/phone-dark.webp">
+  <img src="docs/phone-light.webp" alt="the same rollout on a phone, three screens side by side: the fleet's dial, the log of lab's job with the time to scrub along at the bottom, and the deployment wave by wave with a small ring for each machine">
+</picture>
+
 the fleet opens on a dial. every machine has its stretch of it, always the same one: the marks fill as its job moves along, stop in red where a job failed, and thin out to dots while the machine is asleep. the middle says what matters most right now, usually how long the rollout has run, what is being built and about how long is left. "needs you" beside it lists only what a person has to do something about: a failed deployment and what broke, a machine that waits for a reboot. a preview build that failed changes no machine, so it stays in the history and out of that list. under it every machine's job lies on one shared clock, wave by wave, with cpu, memory and disk at the end of its row.
 
 a machine shows what it runs and how far that is behind the ref it follows, its vitals, what it did and its generations. a deployment shows the same clock for its machines alone, the packages it changed, and why a machine failed. a job is its log on that clock: phases, then every build as a bar, then the lines. scroll the log and the hand moves along the clock, drag the hand and the log follows. a failed job starts with nix's own reason and a button to the line that says it. the address names the line you picked, so you can send someone to line 3008 and they land there.
@@ -332,7 +342,7 @@ a session is a token every serving host checks on its own: an hmac, under the fl
 
 ### what it sends
 
-`/api/stream` is server-sent events: a snapshot, then each thing again, whole, whenever it changes, with `<epoch>.<number>` as the id. come back with the last id as `Last-Event-ID` and you get only what changed since, unless the process restarted, or you were gone so long it forgot a removal, in which case you get a snapshot. a browser is nothing but that id, so one that stops reading costs no memory: when it reads again it gets the latest of each thing once, not everything it missed. a build's numbers go out at most every 250 ms, the rest within 50 ms. with nothing to say it still sends an empty comment every 15 s, and a browser that hears nothing for 20 s takes the connection for dead and asks again, so a phone that wanders off the wifi doesn't sit on old numbers.
+`/api/stream` is server-sent events: a snapshot, then each thing again, whole, whenever it changes, with `<epoch>.<number>` as the id. come back with the last id as `Last-Event-ID` and you get only what changed since, unless the process restarted, or you were gone so long it forgot a removal, in which case you get a snapshot. a browser is nothing but that id, so one that stops reading costs no memory: when it reads again it gets the latest of each thing once, not everything it missed. a build's numbers go out at most every 250 ms, the rest within 50 ms. with nothing to say it still sends an empty comment every 15 s, and a browser that hears nothing for 20 s takes the connection for dead and asks again, so a phone that wanders off the wifi doesn't sit on old numbers. until it is back the clocks on the page stand still, and after 5 s it says from when it is.
 
 a job's log is read from its machine once, by one task, however many browsers ask. coeus web turns nix's json, coeus's own events and whatever the builders printed into typed lines, each under the name of the derivation that printed it, and works out the report on the way: phases, builds, downloads, the closure diff, and the cause when it failed. what only repeats is marked as detail, which the app leaves out until you ask. the same log always gives the same lines, so line 3008 is line 3008 on every serving host. `/api/machines/<host>/jobs/<id>` is the report, `…/log?from=<line>` the lines so far, `…/log/live?from=<line>` the ones after them as they come, and `…/diff` the packages. up to 64 MiB of logs stay in memory, the least recently read going first.
 
