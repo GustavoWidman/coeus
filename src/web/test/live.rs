@@ -164,9 +164,6 @@ async fn a_log_resumes_from_the_offset_its_last_message_named() {
         .await;
 
     let mut first = log(&live, None).await;
-    let started = first.next().await.unwrap();
-    assert_eq!(started.event, "started");
-    assert_eq!(started.data["job"]["id"], 1);
     let lines = first.until(|message| message.event == "lines").await;
     let before = texts(&lines);
     assert!(
@@ -176,7 +173,7 @@ async fn a_log_resumes_from_the_offset_its_last_message_named() {
     let offset = lines.last().unwrap().id.clone();
     assert_eq!(
         offset,
-        lines.last().unwrap().data["end"]
+        lines.last().unwrap().data["next"]
             .as_u64()
             .unwrap()
             .to_string()
@@ -186,8 +183,6 @@ async fn a_log_resumes_from_the_offset_its_last_message_named() {
     live.harness.release.notify_one();
     let mut resumed = log(&live, Some(&offset)).await;
     let after = resumed.until(|message| message.event == "ended").await;
-    assert_eq!(after[0].event, "started");
-    assert_eq!(after.last().unwrap().data["outcome"]["kind"], "succeeded");
     let after = texts(&after);
     assert_eq!(after, ["succeeded"], "only what followed offset {offset}");
     assert!(resumed.within(Duration::from_secs(1)).await.is_none());

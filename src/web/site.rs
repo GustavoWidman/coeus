@@ -150,6 +150,7 @@ async fn hello(State(app): State<Shared>) -> Json<Hello> {
         signin,
         build: app.build.clone(),
         schema: SCHEMA,
+        control: false,
     })
 }
 

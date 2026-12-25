@@ -156,7 +156,7 @@ fn written(state: &FleetState) -> Vec<Key> {
         .flat_map(|deployment| &deployment.rows);
 
     rows.filter_map(|row| {
-        let job = row.job?;
+        let job = row.job.as_ref()?.id;
         let card = state
             .machines
             .iter()

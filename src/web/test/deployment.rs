@@ -3,7 +3,7 @@ use super::{
     running, succeeded,
 };
 use crate::{
-    common::model::{Failure, JobState, JobSummary, Outcome, Phase, Source, Timestamp},
+    common::model::{Failure, Hostname, JobState, JobSummary, Outcome, Phase, Source, Timestamp},
     web::{
         derive,
         view::{
@@ -13,14 +13,18 @@ use crate::{
     },
 };
 
-fn row(name: &str, wave: Option<u32>, verdict: Verdict, job: Option<u64>) -> DeploymentRow {
-    DeploymentRow {
-        host: host(name),
-        wave,
-        verdict,
-        job,
-        diff: None,
-    }
+type Row = (Hostname, Option<u32>, Verdict, Option<u64>);
+
+fn row(name: &str, wave: Option<u32>, verdict: Verdict, job: Option<u64>) -> Row {
+    (host(name), wave, verdict, job)
+}
+
+fn rows(deployment: &DeploymentView) -> Vec<Row> {
+    let row = |row: &DeploymentRow| {
+        let job = row.job.as_ref().map(|job| job.id);
+        (row.host.clone(), row.wave, row.verdict, job)
+    };
+    deployment.rows.iter().map(row).collect()
 }
 
 fn finished_at(at: i64) -> Option<Timestamp> {
@@ -40,8 +44,18 @@ fn an_order_splits_into_waves_where_its_jobs_pause() {
         )),
     ];
 
+    let deployments = derive::deployments(&cards, NOW);
     assert_eq!(
-        derive::deployments(&cards, NOW),
+        rows(&deployments[0]),
+        vec![
+            row("lab", Some(0), Verdict::Done, Some(10)),
+            row("nova", Some(0), Verdict::Failed, Some(20)),
+            row("altar", Some(1), Verdict::Running, Some(30)),
+            row("oracle", Some(1), Verdict::Waiting, Some(40)),
+        ]
+    );
+    assert_eq!(
+        deployments,
         vec![DeploymentView {
             order: "00000000000000a1".into(),
             source: SourceView::Git {
@@ -53,7 +67,7 @@ fn an_order_splits_into_waves_where_its_jobs_pause() {
                 host: "altar".into(),
             },
             action: ActionView::Switch,
-            subject: None,
+            commits: vec![],
             ordered_at: ORDERED,
             settled_at: None,
             waves: vec![
@@ -70,12 +84,7 @@ fn an_order_splits_into_waves_where_its_jobs_pause() {
                     settled_at: None,
                 },
             ],
-            rows: vec![
-                row("lab", Some(0), Verdict::Done, Some(10)),
-                row("nova", Some(0), Verdict::Failed, Some(20)),
-                row("altar", Some(1), Verdict::Running, Some(30)),
-                row("oracle", Some(1), Verdict::Waiting, Some(40)),
-            ],
+            rows: deployments[0].rows.clone(),
         }]
     );
 }
@@ -167,7 +176,7 @@ fn machines_following_the_rolled_out_ref_join_the_deployment() {
     ];
 
     assert_eq!(
-        derive::deployments(&cards, NOW)[0].rows,
+        rows(&derive::deployments(&cards, NOW)[0]),
         vec![
             row("lab", Some(0), Verdict::Done, Some(10)),
             row("asleep", None, Verdict::Pending, None),
@@ -193,7 +202,7 @@ fn a_catch_up_job_tells_which_ref_points_at_the_commit() {
     ];
 
     assert_eq!(
-        derive::deployments(&cards, NOW)[0].rows,
+        rows(&derive::deployments(&cards, NOW)[0]),
         vec![
             row("lab", Some(0), Verdict::Done, Some(10)),
             row("waking", None, Verdict::CatchingUp, Some(50)),
@@ -214,7 +223,7 @@ fn a_rollback_has_no_followers() {
     ];
 
     assert_eq!(
-        derive::deployments(&cards, NOW)[0].rows,
+        rows(&derive::deployments(&cards, NOW)[0]),
         vec![row("lab", Some(0), Verdict::Done, Some(10))]
     );
 }

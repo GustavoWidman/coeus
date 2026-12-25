@@ -13,7 +13,7 @@ use super::{
     source::{Feed, Source},
     stream::{HEARTBEAT, Kind, UNWRITABLE, message},
     transcript::Transcript,
-    view::{JobCard, LogEvent},
+    view::LogEvent,
 };
 use crate::{client::AttachmentEvent, common::model::Hostname};
 
@@ -83,27 +83,22 @@ fn translate(
     offset: &mut u64,
 ) -> Option<LogEvent> {
     match event {
-        AttachmentEvent::Started(job) => Some(LogEvent::Started {
-            job: Box::new(JobCard::from(&job)),
-        }),
         AttachmentEvent::Frames { frames, end } => {
             *offset = end;
             let lines = transcript.lines(&frames);
-            (!lines.is_empty()).then_some(LogEvent::Lines { lines, end })
+            (!lines.is_empty()).then_some(LogEvent::Lines { lines, next: end })
         }
-        AttachmentEvent::Ended { outcome, .. } => Some(LogEvent::Ended {
-            outcome: (&outcome).into(),
-        }),
-        AttachmentEvent::Screen(_) => None,
+        AttachmentEvent::Ended { .. } => Some(LogEvent::Ended),
+        AttachmentEvent::Started(_) | AttachmentEvent::Screen(_) => None,
     }
 }
 
 impl Kind for LogEvent {
     fn kind(&self) -> &'static str {
         match self {
-            Self::Started { .. } => "started",
             Self::Lines { .. } => "lines",
-            Self::Ended { .. } => "ended",
+            Self::Report { .. } => "report",
+            Self::Ended => "ended",
             Self::Expired => "expired",
         }
     }

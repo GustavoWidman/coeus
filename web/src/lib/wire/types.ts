@@ -12,6 +12,8 @@ export type FleetEvent =
   | { kind: "machine"; machine: MachineCard }
   | { kind: "progress"; progress: LiveProgress }
   | { kind: "progress_cleared"; host: Hostname }
+  | { kind: "vitals"; vitals: VitalsView }
+  | { kind: "commits"; commits: Array<CommitView> }
   | { kind: "deployment"; deployment: DeploymentView }
   | { kind: "deployment_removed"; order: OrderId }
   | { kind: "expired" };
@@ -26,8 +28,11 @@ export type Snapshot = {
   /** in inventory order */
   machines: Array<MachineCard>;
   progress: Array<LiveProgress>;
-  /** newest first */
+  vitals: Array<VitalsView>;
+  /** newest first; older ones are at `/api/deployments` */
   deployments: Array<DeploymentView>;
+  /** the commits the fleet's revisions name, newest first */
+  commits: Array<CommitView>;
 };
 
 /** who is signed in, on which device, until when */
@@ -44,6 +49,8 @@ export type Hello = {
   /** the web app build this server serves */
   build: string;
   schema: number;
+  /** whether the sign-in addresses also take orders for the machines */
+  control: boolean;
 };
 
 /** `/api/push`: the key a browser subscribes with, and the subscriptions the fleet sends to, each the first 16 hex digits of its endpoint's SHA-256 */
@@ -104,8 +111,10 @@ export type MachineState = {
   follow: FollowView | null;
   running: JobCard | null;
   next: JobCard | null;
-  /** finished jobs, newest first */
+  /** finished jobs, newest first; older ones are at `/api/machines/<host>/jobs` */
   recent: Array<JobCard>;
+  /** the newest finished job meant to change the machine, which `recent` may no longer hold: a build is only a preview, and says nothing about what the machine runs */
+  last_deploy: JobCard | null;
 };
 
 export type PlatformView = "nixos" | "darwin";
@@ -128,6 +137,8 @@ export type FollowView = {
   /** where the ref pointed when the machine last looked */
   latest: PinnedView | null;
   paused: boolean;
+  /** how many commits `latest` is ahead of what the machine runs, when both are known commits */
+  behind: number | null;
 };
 
 export type PinnedView = {
@@ -150,8 +161,10 @@ export type JobCard = {
   phase_started_at: Ms | null;
   toplevel: string | null;
   attempt: number;
-  /** how many packages the running job changes, once its closure diff is known */
-  changes: number | null;
+  /** the phases entered so far, in order; empty until the job's log is read */
+  phases: Array<PhaseSpan>;
+  /** what the job changes, once its closure diff is known */
+  diff: DiffSummary | null;
 };
 
 export type SourceView =
@@ -179,7 +192,7 @@ export type JobStateView =
   | { kind: "running"; phase: PhaseView }
   | { kind: "finished"; outcome: OutcomeView };
 
-/** how a job ended. a failure's last lines are left out: the log view shows the end of the log itself */
+/** how a job ended. a failure's message is its cause in one line, read from the job's log when nix's own last error only names what the cause blocked */
 export type OutcomeView =
   | { kind: "succeeded" }
   | { kind: "up_to_date" }
@@ -214,8 +227,8 @@ export type DeploymentView = {
   source: SourceView;
   origin: OriginView;
   action: ActionView;
-  /** the commit's subject; no machine reports it yet */
-  subject: string | null;
+  /** the commits it brings on top of the deployment of the same ref before it, newest first */
+  commits: Array<string>;
   ordered_at: Ms;
   /** when the last ordered job finished */
   settled_at: Ms | null;
@@ -238,15 +251,19 @@ export type DeploymentRow = {
   /** index into the deployment's waves; unset for a machine that follows the ref instead of being ordered */
   wave: number | null;
   verdict: Verdict;
-  job: number | null;
-  diff: DiffSummary | null;
+  /** the machine's job for it: the one ordered, or the catch-up that took its commit */
+  job: JobCard | null;
 };
 
 export type Verdict =
   | "waiting"
   | "running"
   | "done"
+  | "superseded"
   | "failed"
+  | "rolled_back"
+  | "cancelled"
+  | "interrupted"
   | "pending"
   | "catching_up"
   | "caught_up";
@@ -270,33 +287,220 @@ export type PackageChangeView = {
   size_delta: number;
 };
 
-/** one message of a job's log stream */
+/** one message of `/api/machines/<host>/jobs/<id>/log/live`, a running job's log */
 export type LogEvent =
-  | { kind: "started"; job: JobCard }
   | {
       kind: "lines";
       lines: Array<LogLine>;
-      /** the daemon's log offset after these lines, where a reconnect resumes */
-      end: number;
+      /** the number of the line after these, where a reconnect resumes */
+      next: number;
     }
-  | { kind: "ended"; outcome: OutcomeView }
+  | { kind: "report"; report: JobReport }
+  | { kind: "ended" }
   | { kind: "expired" };
 
 export type LogLine = {
-  /** when coeus recorded it; nix's own lines carry no time */
-  at: Ms | null;
+  /** when coeus recorded it; for nix's own lines, the time of the last thing coeus recorded before them */
+  at: Ms;
   kind: LineKind;
   text: string;
   /** the derivation whose builder printed it */
-  prefix: string | null;
+  from: string | null;
+  /** only worth reading when looking for something: what nix copies, and what it repeats about a failure already told */
+  detail: boolean;
 };
 
 export type LineKind =
-  | "coeus"
+  | "note"
   | "phase"
   | "fetch"
   | "build"
   | "output"
+  | "warning"
   | "error"
   | "done"
-  | "note";
+  | "failed";
+
+/** how hard a machine works, read every few seconds while a browser watches */
+export type VitalsView = {
+  host: Hostname;
+  at: Ms;
+  /** share of all cores busy since the last reading, 0 to 1 */
+  cpu: number;
+  cores: number;
+  memory_used: number;
+  memory_total: number;
+  /** of the file system that holds `/nix/store` */
+  disk_used: number;
+  disk_total: number;
+  booted_at: Ms;
+};
+
+/** a commit of the fleet's flake repository */
+export type CommitView = {
+  rev: string;
+  subject: string;
+  author: string;
+  committed_at: Ms;
+};
+
+export type PhaseSpan = {
+  phase: PhaseView;
+  started_at: Ms;
+  ended_at: Ms | null;
+};
+
+/** `/api/machines/<host>/jobs`: a page of a machine's finished jobs */
+export type JobPage = {
+  /** newest first */
+  jobs: Array<JobCard>;
+  /** whether the machine keeps older ones */
+  more: boolean;
+};
+
+/** `/api/machines/<host>/generations` */
+export type GenerationsView = {
+  /** newest first */
+  generations: Array<GenerationView>;
+};
+
+export type GenerationView = {
+  number: number;
+  toplevel: string;
+  created_at: Ms;
+  /** the running system */
+  current: boolean;
+  /** the system the machine booted */
+  booted: boolean;
+  /** what built it, if a job the machine remembers did */
+  source: SourceView | null;
+};
+
+/** `/api/deployments`: a page of the fleet's deployments */
+export type DeploymentPage = {
+  /** newest first */
+  deployments: Array<DeploymentView>;
+  /** the commits they name */
+  commits: Array<CommitView>;
+  more: boolean;
+};
+
+/** `/api/deployments/<order>`: one deployment, and what it changed */
+export type DeploymentDetail = {
+  deployment: DeploymentView;
+  commits: Array<CommitView>;
+  /** the package changes of every machine, by name, one entry for the machines that change it alike */
+  changes: Array<FleetChangeView>;
+};
+
+export type FleetChangeView = {
+  hosts: Array<Hostname>;
+  name: string;
+  /** empty when the package is new */
+  before: Array<string>;
+  /** empty when the package is gone */
+  after: Array<string>;
+  size_delta: number;
+};
+
+/** `/api/machines/<host>/jobs/<id>`: a job read from its log, so far if it still runs */
+export type JobReport = {
+  job: JobCard;
+  /** in the order nix started them */
+  builds: Array<BuildSpan>;
+  downloads: DownloadsView;
+  /** why it failed */
+  cause: CauseView | null;
+  /** the line each entry of `job.phases` starts at */
+  phase_lines: Array<number>;
+  /** how many lines its log has */
+  lines: number;
+};
+
+/** one derivation nix built. nix gives its messages no time, so these are the times of coeus's own events around them, seconds apart */
+export type BuildSpan = {
+  /** `ripgrep-14.1.0`, as [LogLine::from] names it */
+  name: string;
+  state: BuildStateView;
+  started_at: Ms;
+  ended_at: Ms | null;
+  /** the first line about it */
+  line: number;
+};
+
+export type BuildStateView = "running" | "built" | "failed" | "stopped";
+
+export type DownloadsView = {
+  paths: number;
+  bytes: number;
+};
+
+/** the first thing that went wrong, and what it stopped */
+export type CauseView = {
+  phase: PhaseView;
+  /** one line: `cmake-format-0.6.13 failed to build` */
+  title: string;
+  /** the builder's or the program's own words for it, if it had any */
+  why: string | null;
+  /** the derivation that failed, as [LogLine::from] names it */
+  package: string | null;
+  exit_code: number | null;
+  /** the last lines it printed */
+  excerpt: Array<string>;
+  /** the line to open the log at */
+  line: number | null;
+  /** what nix could not build without it, nearest first */
+  blocked: Array<string>;
+};
+
+/** `/api/machines/<host>/jobs/<id>/log`: the log from a line on, up to now */
+export type LogPage = {
+  lines: Array<LogLine>;
+  /** the number of the line after these, where the live stream takes over */
+  next: number;
+  /** whether more will come */
+  live: boolean;
+};
+
+/** what the app asks a machine to do, at `/control` of a sign-in address */
+export type ControlRequest =
+  | {
+      kind: "deploy";
+      /** drawn by the browser, 16 hex digits, so sending it again orders nothing twice */
+      order: OrderId;
+      hosts: Array<Hostname>;
+      source: ControlSource;
+      action: ControlAction;
+    }
+  | { kind: "cancel"; host: Hostname; job: number }
+  | { kind: "catch_up"; host: Hostname }
+  | { kind: "reboot"; host: Hostname };
+
+export type ControlSource =
+  | { kind: "ref"; git_ref: string }
+  | { kind: "commit"; rev: string; git_ref: string | null }
+  | { kind: "generation"; number: number };
+
+export type ControlAction = "switch" | "boot" | "test" | "build";
+
+export type ControlReply = {
+  /** one per machine asked, in the order asked */
+  results: Array<ControlResult>;
+};
+
+export type ControlResult = {
+  host: Hostname;
+  outcome: ControlOutcome;
+};
+
+export type ControlOutcome =
+  | { kind: "started"; job: number }
+  | { kind: "queued"; job: number; behind: number }
+  | { kind: "withdrawn"; job: number }
+  | { kind: "stopping"; job: number }
+  | { kind: "too_late"; job: number }
+  | { kind: "nothing" }
+  | { kind: "looked_up"; rev: string }
+  | { kind: "rebooting" }
+  | { kind: "refused"; detail: string }
+  | { kind: "unreachable"; detail: string };
