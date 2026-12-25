@@ -45,7 +45,7 @@
 		if (awake) void kept.load();
 	});
 	const FEW = 5;
-	const MORE = 25;
+	const MORE = 15;
 	let many = $state(FEW);
 	const all = $derived(kept.value?.generations ?? []);
 	const shown = $derived(all.slice(0, many));
