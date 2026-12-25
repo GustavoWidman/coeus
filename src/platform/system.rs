@@ -206,7 +206,7 @@ impl SystemRoot {
 /// which of `generations`, newest first, runs `system`. deploying a commit
 /// again makes a new generation of the same system, so several can hold it:
 /// the profile's own generation is the one when it does, or else the newest.
-fn running(
+pub(crate) fn running(
     generations: &[Generation],
     profile: Option<u32>,
     system: Option<&StorePath>,

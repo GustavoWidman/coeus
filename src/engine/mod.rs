@@ -2,16 +2,16 @@
 //! machine and publishes what the live views show
 
 mod actor;
-mod follow;
+pub(crate) mod follow;
 mod handle;
 mod host;
-mod lane;
+pub(crate) mod lane;
 mod lookout;
 mod notify;
 pub(crate) mod reconcile;
 mod running;
 mod snapshots;
-mod tries;
+pub(crate) mod tries;
 mod upgrade;
 
 #[cfg(test)]

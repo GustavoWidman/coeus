@@ -18,7 +18,7 @@ pub(super) enum Retry {
 }
 
 /// whether catching up may order `source` at `now`
-pub(super) fn may_try(recent: &VecDeque<JobSummary>, source: &Source, now: Timestamp) -> bool {
+pub(crate) fn may_try(recent: &VecDeque<JobSummary>, source: &Source, now: Timestamp) -> bool {
     match retry(recent, source) {
         Retry::Now => true,
         Retry::At(at) => now >= at,
