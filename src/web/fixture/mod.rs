@@ -26,8 +26,8 @@ use tokio::sync::{mpsc, watch};
 
 use self::world::{HOSTS, STEP, World};
 use super::{
-    diffs::Diffs,
     fleet::Input,
+    jobs::Jobs,
     push::{Push, endpoint_hash},
     session::Sessions,
     signin::Signin,
@@ -66,9 +66,8 @@ pub struct Fixture {
     /// log readers look again after every move
     moved: watch::Sender<()>,
     inputs: OnceLock<mpsc::Sender<Input>>,
-    /// the site's closure diffs, read from logs of a past that moving the
-    /// clock back undoes
-    diffs: OnceLock<Arc<Diffs>>,
+    /// the jobs the site read, of a past that moving the clock back undoes
+    jobs: OnceLock<Arc<Jobs>>,
 }
 
 struct Clock {
@@ -123,7 +122,7 @@ impl Fixture {
             moving: tokio::sync::Mutex::new(()),
             moved: watch::Sender::new(()),
             inputs: OnceLock::new(),
-            diffs: OnceLock::new(),
+            jobs: OnceLock::new(),
         })
     }
 
@@ -178,7 +177,7 @@ impl Fixture {
                 push: Some(Push::Fixed(Self::push())),
             },
         );
-        let _ = self.diffs.set(site.diffs.clone());
+        let _ = self.jobs.set(site.jobs.clone());
         source.feed(site.inputs.clone());
 
         let router = site.router.merge(self.routes());
@@ -239,12 +238,12 @@ impl Fixture {
             let rewound = clock.move_to(at);
             (rewound, clock.tell(), clock.status())
         };
-        if rewound && let Some(diffs) = self.diffs.get() {
-            diffs.forget();
+        if rewound && let Some(jobs) = self.jobs.get() {
+            jobs.forget();
         }
         if let Some(sender) = self.inputs.get() {
-            let diffed = rewound.then_some(Input::Diffed);
-            for input in inputs.into_iter().chain(diffed) {
+            let read = rewound.then_some(Input::Read);
+            for input in inputs.into_iter().chain(read) {
                 let _ = sender.send(input).await;
             }
             // a seek answers once browsers would see the moment it moved to

@@ -1,6 +1,6 @@
-//! closure diffs, read from job logs. a machine reports only how many
-//! packages a job changes; the list is in the log, written once building is
-//! done and never changed after
+//! what jobs' logs tell, read from their machines once and shared by every
+//! browser that asks. a machine reports only that a job runs and how it
+//! ended; what it changed is in its log
 
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -22,7 +22,7 @@ use tokio::{
 use super::{
     fleet::{FleetState, Input},
     source::Source,
-    view::{JobStateView, PhaseView},
+    view::{DiffSummary, JobStateView, PhaseSpan, PhaseView},
 };
 use crate::{
     client::AttachmentEvent,
@@ -31,30 +31,72 @@ use crate::{
 
 type Key = (Hostname, u64);
 
-/// the diffs read lately, `None` for a job that never wrote one
-#[derive(Default)]
-pub struct Diffs {
-    entries: Mutex<VecDeque<(Key, Option<Arc<ClosureDiff>>)>>,
+/// what a job's log told
+pub struct Reading {
+    diff: Option<ClosureDiff>,
+}
+
+impl Reading {
+    /// what the job changes, unless it wrote no diff
+    pub fn diff(&self) -> Option<&ClosureDiff> {
+        self.diff.as_ref()
+    }
+
+    pub fn facts(&self) -> Facts {
+        Facts {
+            phases: Vec::new(),
+            diff: self.diff.as_ref().map(DiffSummary::from),
+            cause: None,
+        }
+    }
+}
+
+/// what a job's card shows of its log
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Facts {
+    /// the phases entered so far, in order
+    pub phases: Vec<PhaseSpan>,
+    pub diff: Option<DiffSummary>,
+    /// why it failed, in one line
+    pub cause: Option<String>,
+}
+
+/// the jobs read lately
+pub struct Jobs {
+    source: Source,
+    entries: Mutex<VecDeque<(Key, Arc<Reading>)>>,
     /// how many times the cache was emptied, so a read that began before
     /// keeps what it found to itself
     forgotten: AtomicU64,
 }
 
-impl Diffs {
+impl Jobs {
     const CAPACITY: usize = 64;
     /// a job still building writes its diff later, so a reader gives up
     const PATIENCE: Duration = Duration::from_secs(15);
 
-    /// what is known of the job's diff, if it was read
-    pub fn cached(&self, host: &Hostname, job: u64) -> Option<Option<Arc<ClosureDiff>>> {
+    pub fn new(source: Source) -> Arc<Self> {
+        Arc::new(Self {
+            source,
+            entries: Mutex::default(),
+            forgotten: AtomicU64::new(0),
+        })
+    }
+
+    /// what the job's log told, if it was read; never waits
+    pub fn facts(&self, host: &Hostname, job: u64) -> Option<Facts> {
+        self.cached(host, job).map(|reading| reading.facts())
+    }
+
+    fn cached(&self, host: &Hostname, job: u64) -> Option<Arc<Reading>> {
         let mut entries = self.entries.lock().unwrap();
         let at = entries
             .iter()
             .position(|(key, _)| key.0 == *host && key.1 == job)?;
         let entry = entries.remove(at)?;
-        let diff = entry.1.clone();
+        let reading = entry.1.clone();
         entries.push_back(entry);
-        Some(diff)
+        Some(reading)
     }
 
     /// empties the cache, for a fleet whose past changed: the simulated one
@@ -65,22 +107,17 @@ impl Diffs {
         entries.clear();
     }
 
-    /// the job's diff, read from its log unless it was read before
-    pub async fn get(
-        &self,
-        source: &Source,
-        host: &Hostname,
-        job: u64,
-    ) -> Result<Option<Arc<ClosureDiff>>> {
-        if let Some(diff) = self.cached(host, job) {
-            return Ok(diff);
+    /// what the job's log tells, read unless it was before
+    pub async fn open(&self, host: &Hostname, job: u64) -> Result<Arc<Reading>> {
+        if let Some(reading) = self.cached(host, job) {
+            return Ok(reading);
         }
 
         let forgotten = self.forgotten.load(Ordering::SeqCst);
-        let diff = tokio::time::timeout(Self::PATIENCE, read(source, host, job))
+        let diff = tokio::time::timeout(Self::PATIENCE, read(&self.source, host, job))
             .await
-            .map_err(|_| eyre!("job {job} on {host} wrote no diff yet"))??
-            .map(Arc::new);
+            .map_err(|_| eyre!("job {job} on {host} wrote no diff yet"))??;
+        let reading = Arc::new(Reading { diff });
         let mut entries = self.entries.lock().unwrap();
         if self.forgotten.load(Ordering::SeqCst) == forgotten
             && !entries
@@ -90,16 +127,15 @@ impl Diffs {
             if entries.len() == Self::CAPACITY {
                 entries.pop_front();
             }
-            entries.push_back(((host.clone(), job), diff.clone()));
+            entries.push_back(((host.clone(), job), reading.clone()));
         }
-        Ok(diff)
+        Ok(reading)
     }
 
-    /// reads the diffs of the deployments' jobs as soon as they are
-    /// written, telling the aggregator of each, for as long as it runs
+    /// reads the logs of the deployments' jobs as soon as they hold a diff,
+    /// telling the aggregator of each, for as long as it runs
     pub async fn follow(
         self: Arc<Self>,
-        source: Source,
         mut fleet: watch::Receiver<Arc<FleetState>>,
         inputs: mpsc::Sender<Input>,
     ) {
@@ -118,13 +154,13 @@ impl Diffs {
                 {
                     continue;
                 }
-                let (diffs, source, inputs) = (self.clone(), source.clone(), inputs.clone());
+                let (jobs, inputs) = (self.clone(), inputs.clone());
                 reads.spawn(async move {
-                    let read = diffs.get(&source, &key.0, key.1).await;
+                    let read = jobs.open(&key.0, key.1).await;
                     if let Err(error) = &read {
-                        debug!("no diff of job {} on {}: {error:#}", key.1, key.0);
+                        debug!("cannot read job {} on {}: {error:#}", key.1, key.0);
                     }
-                    let _ = inputs.send(Input::Diffed).await;
+                    let _ = inputs.send(Input::Read).await;
                     (key, read.is_ok())
                 });
             }
