@@ -5,8 +5,7 @@
  * page shows.
  */
 import { device, due } from '#lib/auth/device.ts';
-import { withFlip } from '#lib/motion/flip.ts';
-import { router } from '#lib/router.svelte.ts';
+import { go } from '#lib/nav/router.svelte.ts';
 import { connect } from './client.ts';
 import { fleet } from './fleet.svelte.ts';
 import { keep, load } from './kept.ts';
@@ -17,21 +16,14 @@ load().then((kept) => kept && fleet.restore(kept.snapshot, kept.savedAt));
 
 connect('/api/stream', {
 	events(events) {
-		const apply = () => fleet.apply(events);
-		if (fleet.ready && events.some((e) => fleet.structural(e))) withFlip(apply);
-		else apply();
+		fleet.apply(events);
 		changed();
 	},
-	link(state, status) {
-		// the banner that says every host is down comes and goes between the rows it moves
-		if (fleet.ready && (state === 'down') !== (fleet.link === 'down'))
-			withFlip(() => fleet.setLink(state, status));
-		else fleet.setLink(state, status);
-	},
+	link: (state, status) => fleet.setLink(state, status),
 	sign: (path) => device.headers('GET', path),
 	async refused() {
 		await device.end();
-		router.go({ screen: 'signin' }, true);
+		go({ screen: 'signin' }, { replace: true });
 		await device.signedIn();
 	}
 });

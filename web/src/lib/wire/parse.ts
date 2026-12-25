@@ -41,7 +41,8 @@ const fail = (at: string, want: string): never => {
 export const str: Parser<string> = (v, at) => (typeof v === 'string' ? v : fail(at, 'a string'));
 export const num: Parser<number> = (v, at) =>
 	typeof v === 'number' && Number.isFinite(v) ? v : fail(at, 'a number');
-export const bool: Parser<boolean> = (v, at) => (typeof v === 'boolean' ? v : fail(at, 'true or false'));
+export const bool: Parser<boolean> = (v, at) =>
+	typeof v === 'boolean' ? v : fail(at, 'true or false');
 export const host = str as Parser<Hostname>;
 const order = str as Parser<OrderId>;
 
