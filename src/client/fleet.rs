@@ -5,7 +5,7 @@ use tokio::sync::mpsc;
 
 use super::{CoeusClient, Offline, Tailnet, Targets};
 use crate::{
-    common::model::{Hostname, MachineView, Timestamp},
+    common::model::{Hostname, MachineView, Pinned, Timestamp},
     config::{ClientSettings, Key},
 };
 
@@ -116,6 +116,28 @@ impl Fleet {
             connected = CoeusClient::connect(&self.settings, &endpoint, &self.key) => connected,
             Some(offline) = offline => Err(Unreach::Offline(offline)),
         }
+    }
+
+    /// the commit `git_ref` points at now, from the first of `hosts` that can
+    /// tell, so a whole order builds the same thing; why each of them could
+    /// not when none can
+    pub async fn pin(
+        &self,
+        hosts: &[Hostname],
+        git_ref: &str,
+    ) -> Result<Pinned, Vec<(Hostname, eyre::Report)>> {
+        let mut failures = Vec::new();
+        for host in hosts {
+            let pinned = match self.connect(host).await {
+                Ok(mut client) => client.resolve(git_ref).await,
+                Err(unreach) => Err(unreach.into()),
+            };
+            match pinned {
+                Ok(pinned) => return Ok(pinned),
+                Err(error) => failures.push((host.clone(), error)),
+            }
+        }
+        Err(failures)
     }
 
     /// runs `operation` against every machine at once, in target order
