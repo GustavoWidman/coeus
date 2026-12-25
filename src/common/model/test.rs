@@ -283,3 +283,23 @@ fn the_last_try_failing_leaves_no_next_order() {
         Attempt::Failed { last, next: None }
     );
 }
+
+#[test]
+fn only_a_release_known_to_answer_is_asked_for_vitals_and_commits() {
+    let answers = |version: &str| {
+        HostInfo {
+            hostname: "lab".parse().unwrap(),
+            platform: Platform::NixOs,
+            system: "x86_64-linux".into(),
+            version: version.into(),
+        }
+        .answers_vitals_and_commits()
+    };
+
+    for version in ["0.23.0", "0.23.1", "0.100.0", "1.0.0"] {
+        assert!(answers(version), "{version}");
+    }
+    for version in ["0.22.99", "0.3.0", "0.23.0-rc.1", "0.23", "test", ""] {
+        assert!(!answers(version), "{version}");
+    }
+}
