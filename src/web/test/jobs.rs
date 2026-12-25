@@ -11,10 +11,11 @@ use super::{
     host, job,
     log::{Log, broken_build, cannot_build},
     machine,
-    sse::{Events, Message, body, get, view, viewer},
+    sse::{Events, Message, body, get, link, view, viewer},
     succeeded,
 };
 use crate::{
+    client::{Link, Unreach},
     common::model::{AttachFrame, ClosureDiff, Failure, JobState, Outcome, PackageChange, Phase},
     web::{
         jobs::{Jobs, Loss},
@@ -430,6 +431,30 @@ async fn the_logs_cards_show_something_of_are_read_unasked() {
     let mut asked = daemon.asked();
     asked.sort_unstable();
     assert_eq!(asked, [(6, 0), (7, 0), (8, 0)]);
+}
+
+#[tokio::test]
+async fn what_a_machine_could_not_answer_is_read_once_it_is_back() {
+    let daemon = Daemon::start().await;
+    let site = site(daemon.source());
+    let failure = Failure::new(Phase::Building, cannot_build("nixos-system-harbor-27.05"));
+    let failed = job(7, 2, 1_000, JobState::Finished(Outcome::Failed(failure)));
+    link(&site.inputs, 0, "harbor", Link::Connected).await;
+    view(&site.inputs, 0, machine("harbor", vec![failed])).await;
+    eventually("the log is asked for", || daemon.asked().len() == 1).await;
+
+    daemon.write(7, broken_build(true).frames);
+    let away = Link::Unreachable(Unreach::Failed("gone".into()));
+    link(&site.inputs, 1, "harbor", away).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(daemon.asked().len(), 1);
+
+    link(&site.inputs, 2, "harbor", Link::Connected).await;
+    let jobs = site.jobs.clone();
+    eventually("the log is read", || {
+        jobs.facts(&host("harbor"), 7).is_some()
+    })
+    .await;
 }
 
 #[tokio::test]
