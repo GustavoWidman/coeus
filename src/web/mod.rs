@@ -21,6 +21,7 @@ pub mod logs;
 pub mod orders;
 pub mod push;
 pub mod ready;
+pub mod report;
 pub mod session;
 pub mod signin;
 pub mod site;

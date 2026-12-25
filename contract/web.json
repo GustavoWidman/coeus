@@ -1511,7 +1511,7 @@
         {
           "at": 1800000001000,
           "kind": "note",
-          "text": "runner started (coeus 0.6.0)"
+          "text": "coeus 0.6.0 took the job"
         },
         {
           "at": 1800000001200,
@@ -1521,7 +1521,13 @@
         {
           "at": 1800000001200,
           "kind": "fetch",
-          "text": "copying path '/nix/store/fv6rgzamfwj334kf1xv8ms3y6x8nvirn-hello-2.12.3' from 'https://cache.nixos.org'"
+          "text": "copying path '/nix/store/fv6rgzamfwj334kf1xv8ms3y6x8nvirn-hello-2.12.3' from 'https://cache.nixos.org'",
+          "detail": true
+        },
+        {
+          "at": 1800000030000,
+          "kind": "note",
+          "text": "downloaded 1 path"
         },
         {
           "at": 1800000030000,
@@ -1531,7 +1537,8 @@
         {
           "at": 1800000030000,
           "kind": "build",
-          "text": "building '/nix/store/9rfvhi1nqszqmny102jqxp2vmb6n0mk7-zfs-kernel-2.3.4.drv'"
+          "text": "started",
+          "from": "zfs-kernel-2.3.4"
         },
         {
           "at": 1800000030000,
@@ -1548,6 +1555,12 @@
           "at": 1800000200000,
           "kind": "note",
           "text": "the build fell back to building locally"
+        },
+        {
+          "at": 1800000241000,
+          "kind": "build",
+          "text": "built in 3m 31s",
+          "from": "zfs-kernel-2.3.4"
         },
         {
           "at": 1800000241000,
@@ -1712,7 +1725,7 @@
       {
         "at": 1800000001000,
         "kind": "note",
-        "text": "runner started (coeus 0.6.0)"
+        "text": "coeus 0.6.0 took the job"
       },
       {
         "at": 1800000001200,
@@ -1722,7 +1735,13 @@
       {
         "at": 1800000001200,
         "kind": "fetch",
-        "text": "copying path '/nix/store/fv6rgzamfwj334kf1xv8ms3y6x8nvirn-hello-2.12.3' from 'https://cache.nixos.org'"
+        "text": "copying path '/nix/store/fv6rgzamfwj334kf1xv8ms3y6x8nvirn-hello-2.12.3' from 'https://cache.nixos.org'",
+        "detail": true
+      },
+      {
+        "at": 1800000030000,
+        "kind": "note",
+        "text": "downloaded 1 path"
       },
       {
         "at": 1800000030000,
@@ -1732,7 +1751,8 @@
       {
         "at": 1800000030000,
         "kind": "build",
-        "text": "building '/nix/store/9rfvhi1nqszqmny102jqxp2vmb6n0mk7-zfs-kernel-2.3.4.drv'"
+        "text": "started",
+        "from": "zfs-kernel-2.3.4"
       },
       {
         "at": 1800000030000,
@@ -1749,6 +1769,12 @@
         "at": 1800000200000,
         "kind": "note",
         "text": "the build fell back to building locally"
+      },
+      {
+        "at": 1800000241000,
+        "kind": "build",
+        "text": "built in 3m 31s",
+        "from": "zfs-kernel-2.3.4"
       },
       {
         "at": 1800000241000,

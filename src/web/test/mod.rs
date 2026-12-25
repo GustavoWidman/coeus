@@ -5,6 +5,7 @@ mod control;
 mod deployment;
 mod fixture;
 mod live;
+mod log;
 mod push;
 mod ready;
 mod session;
