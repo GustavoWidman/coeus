@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 	import Seg from '#lib/control/Seg.svelte';
+	import { telling, took } from '#lib/derive/builds.ts';
 	import { clock, plural } from '#lib/derive/format.ts';
 	import Dialog from '#lib/shell/Dialog.svelte';
 	import { toast } from '#lib/shell/toasts.svelte.ts';
@@ -11,6 +12,7 @@
 	import Bar from '#lib/track/Bar.svelte';
 	import Scrub from '#lib/track/Scrub.svelte';
 	import Glyph from '#lib/dial/Glyph.svelte';
+	import { now } from '#lib/time/now.svelte.ts';
 	import Icon from '#lib/ui/Icon.svelte';
 	import type { BuildSpan } from '#lib/wire/types.ts';
 	import type { View } from './view.svelte.ts';
@@ -29,7 +31,11 @@
 		search: () => void;
 	} = $props();
 
+	/** builds the sheet lists before asking for the rest */
+	const FIRST = 8;
+
 	let more = $state(false);
+	let every = $state(false);
 	let width = $state(320);
 
 	const errors = $derived((void view.version, view.listing.errors.length));
@@ -40,6 +46,7 @@
 		return segments.find((s) => t < s.to && s.tone !== 'ahead')?.phase ?? segments.at(-1)?.phase;
 	});
 	const from = $derived(view.show.from);
+	const sorted = $derived(more ? telling(builds, now.ms) : []);
 	const only = (name: string | null) => {
 		view.set({ from: name });
 		more = false;
@@ -114,16 +121,23 @@
 			<li>
 				<button class:on={!from} onclick={() => only(null)}><span>the whole job</span></button>
 			</li>
-			{#each builds as b (b.line)}
+			{#each every ? sorted : sorted.slice(0, FIRST) as b (b.line)}
 				<li>
 					<button class:on={from === b.name} onclick={() => only(b.name)}>
 						<span class="mono">{b.name}</span>
 						<span class="sub" class:bad={b.state === 'failed'}>
-							{b.state === 'built' ? clock(b.ended_at! - b.started_at) : b.state}
+							{b.state === 'built' ? clock(took(b, now.ms)) : b.state}
 						</span>
 					</button>
 				</li>
 			{/each}
+			{#if !every && sorted.length > FIRST}
+				<li>
+					<button onclick={() => (every = true)}>
+						<span class="sub">all {plural(sorted.length, 'build')}</span>
+					</button>
+				</li>
+			{/if}
 		</ul>
 		<button
 			class="btn wide"

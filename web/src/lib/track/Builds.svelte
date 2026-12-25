@@ -1,7 +1,8 @@
 <!-- What nix built during a job, each against the job's own time. Picking one reads its log. -->
 <script lang="ts">
+	import { telling, took } from '#lib/derive/builds.ts';
 	import { clock, plural } from '#lib/derive/format.ts';
-	import type { BuildSpan, BuildStateView, Ms } from '#lib/wire/types.ts';
+	import type { BuildSpan, Ms } from '#lib/wire/types.ts';
 	import { along, type Axis } from './axis.ts';
 
 	let {
@@ -20,14 +21,8 @@
 		first?: number;
 	} = $props();
 
-	const RANK: Record<BuildStateView, number> = { failed: 0, running: 1, stopped: 2, built: 3 };
-	const long = (b: BuildSpan) => (b.ended_at ?? now) - b.started_at;
-
 	let all = $state(false);
-	/** the ones a person looks for: what failed, what runs, what took longest */
-	const sorted = $derived(
-		[...builds].sort((a, b) => RANK[a.state] - RANK[b.state] || long(b) - long(a))
-	);
+	const sorted = $derived(telling(builds, now));
 	const shown = $derived.by(() => {
 		if (all) return sorted;
 		const some = sorted.slice(0, first);
@@ -54,7 +49,7 @@
 					></i>
 				</span>
 				<span class="took" class:bad={b.state === 'failed'} class:run={b.state === 'running'}>
-					{b.state === 'failed' || b.state === 'stopped' ? `${b.state} ` : ''}{clock(long(b))}
+					{b.state === 'failed' || b.state === 'stopped' ? `${b.state} ` : ''}{clock(took(b, now))}
 				</span>
 			</button>
 		</li>
