@@ -220,6 +220,9 @@ impl<H: Host> Session<H> {
         };
 
         let job = summary.id;
+        // a finished job may have lost its log, or the end of it; what is
+        // left is all there will be
+        let mut over = summary.state.outcome().cloned();
         self.stream
             .send(AttachStarted { job: summary.fit() })
             .await?;
@@ -228,6 +231,9 @@ impl<H: Host> Session<H> {
         let log = dir.log();
 
         while !log.exists() {
+            if let Some(outcome) = over {
+                return writer.send(AttachEnded { job, outcome }).await;
+            }
             tokio::select! {
                 _ = sleep(Self::CAUGHT_UP) => {}
                 _ = reader.recv() => return Ok(()),
@@ -277,6 +283,16 @@ impl<H: Host> Session<H> {
             }
 
             if size == 0 {
+                if let Some(outcome) = over {
+                    return writer.send(AttachEnded { job, outcome }).await;
+                }
+                // written after the log's last event, which is still to be read
+                over = dir
+                    .summary()?
+                    .and_then(|summary| summary.state.outcome().cloned());
+                if over.is_some() {
+                    continue;
+                }
                 tokio::select! {
                     _ = sleep(Self::CAUGHT_UP) => {}
                     _ = reader.recv() => return Ok(()),

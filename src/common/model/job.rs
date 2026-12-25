@@ -60,6 +60,13 @@ impl JobState {
         matches!(self, Self::Finished(_))
     }
 
+    pub const fn outcome(&self) -> Option<&Outcome> {
+        match self {
+            Self::Finished(outcome) => Some(outcome),
+            _ => None,
+        }
+    }
+
     pub const fn phase(&self) -> Option<Phase> {
         match self {
             Self::Running { phase } => Some(*phase),
