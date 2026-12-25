@@ -4,8 +4,11 @@
 use serde_json::{Value, json};
 
 use super::ORDERED;
-use crate::common::model::{
-    AttachFrame, Failure, JobEvent, Outcome, Phase, Progress, Stamped, Tally, Timestamp,
+use crate::{
+    common::model::{
+        AttachFrame, Failure, JobEvent, Outcome, Phase, Progress, Stamped, Tally, Timestamp,
+    },
+    web::transcript::Transcript,
 };
 
 /// a log under construction, its clock moved by hand
@@ -46,6 +49,12 @@ impl Log {
             pid: 4242,
             version: "0.23.0".into(),
         });
+    }
+
+    /// what the lines of a log read whole say
+    pub fn texts(frames: &[AttachFrame]) -> Vec<String> {
+        let lines = Transcript::default().lines(frames);
+        lines.into_iter().map(|line| line.text).collect()
     }
 
     pub fn at(&self) -> Timestamp {

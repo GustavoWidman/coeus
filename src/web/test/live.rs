@@ -115,7 +115,12 @@ impl Drop for Live {
 
 async fn log(live: &Live, last: Option<&str>) -> Events {
     let headers: Vec<(&str, &str)> = last.map(|id| ("last-event-id", id)).into_iter().collect();
-    Events::open(&live.site.router, "/api/machines/lab/jobs/1/log", &headers).await
+    Events::open(
+        &live.site.router,
+        "/api/machines/lab/jobs/1/log/live",
+        &headers,
+    )
+    .await
 }
 
 fn texts(messages: &[super::sse::Message]) -> Vec<String> {
@@ -153,7 +158,7 @@ async fn the_stream_shows_what_a_daemon_reports_to_the_read_only_key() {
 }
 
 #[tokio::test]
-async fn a_log_resumes_from_the_offset_its_last_message_named() {
+async fn a_log_resumes_from_the_line_its_last_message_named() {
     let live = Live::start().await;
     live.order().await;
     live.harness
@@ -171,9 +176,9 @@ async fn a_log_resumes_from_the_offset_its_last_message_named() {
         before.iter().any(|text| text.ends_with("took the job")),
         "{before:?}"
     );
-    let offset = lines.last().unwrap().id.clone();
+    let next = lines.last().unwrap().id.clone();
     assert_eq!(
-        offset,
+        next,
         lines.last().unwrap().data["next"]
             .as_u64()
             .unwrap()
@@ -182,10 +187,10 @@ async fn a_log_resumes_from_the_offset_its_last_message_named() {
     drop(first);
 
     live.harness.release.notify_one();
-    let mut resumed = log(&live, Some(&offset)).await;
+    let mut resumed = log(&live, Some(&next)).await;
     let after = resumed.until(|message| message.event == "ended").await;
     let after = texts(&after);
-    assert_eq!(after, ["succeeded"], "only what followed offset {offset}");
+    assert_eq!(after, ["succeeded"], "only what followed line {next}");
     assert!(resumed.within(Duration::from_secs(1)).await.is_none());
 }
 
@@ -203,5 +208,5 @@ async fn a_job_that_wrote_no_diff_has_none_to_serve() {
     assert_eq!(body(response).await, "job 1 changed no packages");
 
     let response = get(&live.site.router, "/api/machines/lab/jobs/9/log", &[]).await;
-    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }

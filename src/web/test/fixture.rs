@@ -87,7 +87,7 @@ fn verdicts(deployment: &Value) -> Vec<(String, String)> {
 }
 
 /// a snapshot as the timeline, not the path to it, decides: what machines
-/// say, without when each was last heard or the diffs read from logs since
+/// say, without when each was last heard or what was read from logs since
 fn moment(mut snapshot: Value) -> Value {
     for machine in snapshot["machines"].as_array_mut().unwrap() {
         if let Some(state) = machine["state"].as_object_mut() {
@@ -98,6 +98,7 @@ fn moment(mut snapshot: Value) -> Value {
         for row in deployment["rows"].as_array_mut().unwrap() {
             if let Some(job) = row["job"].as_object_mut() {
                 job.remove("diff");
+                job.remove("phases");
             }
         }
     }
@@ -322,32 +323,33 @@ fn texts(messages: &[Message]) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn a_simulated_job_s_log_grows_with_the_clock_and_resumes_by_offset() {
+async fn a_simulated_job_s_log_grows_with_the_clock_and_resumes_by_line() {
     let (_, router) = simulated();
     seek(&router, 0.0).await;
-    let path = "/api/machines/lab/jobs/61/log";
+    let path = "/api/machines/lab/jobs/61/log/live";
 
     let mut log = Events::open(&router, path, &[]).await;
     let first = log.until(|message| message.event == "lines").await;
     let lines = texts(&first);
     assert!(lines.iter().any(|text| text == "building"), "{lines:?}");
-    let offset = first.last().unwrap().id.clone();
+    let next = first.last().unwrap().id.clone();
+    assert_eq!(log.next().await.unwrap().event, "report");
     assert!(log.within(Duration::from_millis(300)).await.is_none());
 
     seek(&router, 20.0).await;
-    let tail = texts(&[log.next().await.unwrap()]);
+    let tail = texts(&log.until(|message| message.event == "lines").await);
     assert!(!tail.is_empty());
     drop(log);
 
     seek(&router, 40.0).await;
-    let mut resumed = Events::open(&router, path, &[("last-event-id", &offset)]).await;
+    let mut resumed = Events::open(&router, path, &[("last-event-id", &next)]).await;
     let rest = resumed.until(|message| message.event == "ended").await;
     let rest_lines = texts(&rest);
-    assert_eq!(rest_lines.first(), tail.first(), "resumed at {offset}");
+    assert_eq!(rest_lines.first(), tail.first(), "resumed at {next}");
     assert!(rest_lines.iter().any(|text| text == "activating"));
     assert_eq!(rest_lines.last().unwrap(), "succeeded");
 
-    let response = Events::open(&router, "/api/machines/oracle-1/jobs/24/log", &[]).await;
+    let response = Events::open(&router, "/api/machines/oracle-1/jobs/24/log/live", &[]).await;
     let mut history = response;
     let whole = history.until(|message| message.event == "ended").await;
     assert!(
@@ -369,7 +371,7 @@ async fn a_job_the_fleet_never_ran_is_not_found() {
         )
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
