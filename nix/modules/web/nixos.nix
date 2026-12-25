@@ -19,6 +19,7 @@ let
     "coeus-web.read-key" = cfg.readKeyFile;
     "coeus-web.session-key" = web.sessionKeyFile;
   }
+  // lib.optionalAttrs web.control.enable { "coeus-web.control-key" = web.control.keyFile; }
   // lib.optionalAttrs (web.tunnel != null) { "coeus-web.tunnel" = web.tunnel.credentialsFile; };
   # a credential systemd cannot find in /run/credstore is left out, where a
   # missing file named by its path fails the start, and the switch with it.

@@ -39,6 +39,7 @@
         publicOrigin = "https://coeus.example.com";
         sessionKeyFile = "/etc/coeus-test/session-key";
         signin.urls = [ "https://machine.tail0000.ts.net:45730" ];
+        control.enable = true;
         tunnel = {
           id = "6f1c2a9e-3b7d-4e58-9a0c-d2e4f6a8b1c3";
           credentialsFile = "/etc/coeus-test/tunnel.json";
@@ -70,6 +71,7 @@
         assert "<html" in machine.succeed(f"{site}/ --fail"), "the app's shell"
         hello = json.loads(machine.succeed(f"{site}/api/hello --fail"))
         assert hello["signin"] == ["https://machine.tail0000.ts.net:45730"], hello
+        assert hello["control"], hello
         assert answer("/api/stream") == (401, 0), "nothing but the app without a session"
         assert answer("/api/push") == (401, 0), "nor which devices get pushes"
 
@@ -81,6 +83,20 @@
     machine.wait_until_succeeds(f"test -S {socket}")
     assert machine.succeed(f"stat -c '%U %a' {socket}").split() == ["coeus-web", "600"]
     serves()
+
+    # the fleet key reaches the service as a credential of its own, never as a
+    # path the config gives away, and coeusd took it for a full key. orders
+    # are no route of the site cloudflared reaches
+    web = tomllib.loads(machine.succeed("cat /etc/coeus/web.toml"))["settings"]["web"]
+    credentials = "/run/credentials/coeus-web.service"
+    assert web["control"] == {"key_file": f"{credentials}/coeus-web.control-key"}, web
+    machine.succeed(f"cmp {credentials}/coeus-web.control-key /etc/coeus-test/key")
+    machine.fail(f"runuser --user nobody -- cat {credentials}/coeus-web.control-key")
+    machine.succeed("journalctl --unit coeus-web.service --grep 'taking orders with the key in|cannot tell yet whether the key in'")
+    for path in ["/control", "/api/control"]:
+        order = f"{site}{path} --request POST --data '{{\"kind\":\"reboot\",\"host\":\"loopback\"}}'"
+        status = int(machine.succeed(f"{order} --output /dev/null --write-out '%{{http_code}}'"))
+        assert status in (401, 404, 405), f"{path}: {status}"
 
     # the service reads the subscription list itself, as its own user, so an
     # edit reaches the app without a restart; nothing secret about push is in

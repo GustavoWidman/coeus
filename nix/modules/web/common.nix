@@ -41,6 +41,8 @@ let
           cert = if web.signin.certFile == null then "${state}/cert.pem" else web.signin.certFile;
           key = if web.signin.keyFile == null then "${state}/key.pem" else web.signin.keyFile;
         };
+        control =
+          if web.control.enable then { key_file = secret "control-key" web.control.keyFile; } else null;
         tunnel = lib.mapNullable (tunnel: {
           inherit (tunnel) id;
           credentials_file = secret "tunnel" tunnel.credentialsFile;
@@ -155,6 +157,40 @@ in
       };
     };
 
+    control = {
+      enable = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          Whether the dashboard may deploy, cancel, catch up, roll back and
+          reboot machines, rather than only watch them. Orders are taken on
+          the sign-in addresses alone, never on the public site, from a
+          device on the tailnet that the policy grants access and that
+          signed in itself. Every serving machine that enables it takes
+          orders, so enable it on all of them or on none.
+
+          It hands the fleet key to coeus web, which otherwise holds nothing
+          that can change a machine: whoever controls that process, or what
+          the public hostname serves to a signed-in browser, can order
+          deployments.
+        '';
+      };
+
+      keyFile = mkOption {
+        type = types.str;
+        default = cfg.keyFile;
+        defaultText = lib.literalExpression "config.services.coeus.keyFile";
+        example = "/run/agenix/coeus-key";
+        description = ''
+          File holding the fleet key, which places the orders and is used
+          for nothing else: watching stays on `services.coeus.readKeyFile`.
+          coeus web refuses to start with a read-only key here. On NixOS
+          systemd hands it over as a credential, so it can stay root's; on
+          nix-darwin `_coeusweb` must be able to read it.
+        '';
+      };
+    };
+
     tunnel = mkOption {
       default = null;
       description = ''
@@ -262,6 +298,10 @@ in
       {
         assertion = (web.signin.certFile == null) == (web.signin.keyFile == null);
         message = "services.coeus.web.signin takes certFile and keyFile together, or neither to fetch them.";
+      }
+      {
+        assertion = web.control.enable -> web.control.keyFile != cfg.readKeyFile;
+        message = "services.coeus.web.control orders with the fleet key: set its keyFile to that, not to readKeyFile.";
       }
       {
         assertion = cfg.hosts != { };

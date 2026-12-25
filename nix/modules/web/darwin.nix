@@ -29,8 +29,8 @@ in
     default = 471;
     description = ''
       The uid, and gid, of `${user}`, the user coeus web runs as. Give it
-      the read-only key, the session key, the tunnel's credentials and a
-      given certificate (agenix's `owner`).
+      the read-only key, the session key, the tunnel's credentials, a given
+      certificate and, with `web.control`, the fleet key (agenix's `owner`).
     '';
   };
 
