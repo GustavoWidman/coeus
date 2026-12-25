@@ -1,0 +1,103 @@
+/**
+ * How a machine stands. What it runs and how its last job went are two facts: a preview that
+ * failed leaves it as fine as it was, and a deploy that failed leaves it on what it ran before.
+ */
+import type { JobCard, LiveProgress, MachineCard, MachineState, Ms } from '#lib/wire/types.ts';
+import { ago, span } from './format.ts';
+import { doing, overall, phase, read, state as jobState, usual, type Reading, type State } from './job.ts';
+import { changes } from './source.ts';
+
+export interface Status {
+	state: State;
+	/** one word where there is room for one, and none while there is nothing to say */
+	word: string;
+	/** what stands under its name */
+	line: string;
+	/** the share of a running job behind it */
+	share: number;
+	/** where its running job is */
+	reading: Reading | null;
+	/** the job that put it in this state */
+	job: JobCard | null;
+}
+
+/** every finished job a card holds, newest first */
+export function past(s: MachineState): JobCard[] {
+	const { recent, last_deploy: last } = s;
+	return last && !recent.some((j) => j.id === last.id) ? [...recent, last] : recent;
+}
+
+/** how many commits a machine is behind the ref it follows, if that is known */
+export function behind(s: MachineState | null): number | null {
+	if (!s?.follow) return null;
+	const { deployed, follow } = s;
+	if (follow.behind !== null) return follow.behind;
+	if (deployed?.kind === 'git' && deployed.rev === follow.latest?.rev) return 0;
+	return null;
+}
+
+/** a new kernel or a deploy meant for the next boot waits for one */
+export const reboots = (s: MachineState | null) => !!s && (s.reboot_required || s.pending_boot);
+
+const still = (state: State, word: string, line: string, job: JobCard | null = null): Status => ({
+	state,
+	word,
+	line,
+	share: 0,
+	reading: null,
+	job
+});
+
+export function status(card: MachineCard, p: LiveProgress | undefined, now: Ms): Status {
+	const { link, state: s } = card;
+	const late = behind(s);
+	const lag = late ? `${late} behind` : '';
+	const last = s?.last_deploy ?? null;
+
+	if (link.kind === 'unreachable') {
+		const { reason } = link;
+		if (reason.kind === 'offline') {
+			const seen = reason.last_seen ?? s?.seen_at;
+			const since = seen ? `asleep for ${span(now - seen)}` : 'asleep';
+			return still('asleep', 'asleep', lag ? `asleep, ${lag}` : since, last);
+		}
+		const word = reason.kind === 'refused' ? 'refused' : 'unreachable';
+		return still('unreachable', word, `${word} since ${ago(link.since, now)}`, last);
+	}
+	if (!s) return still('waiting', '', 'connecting');
+
+	if (s.running) {
+		const usually = usual(past(s));
+		const reading = read(s.running, p, usually, now);
+		if (reading)
+			return {
+				state: 'running',
+				word: reading.phase,
+				line: doing(reading),
+				share: overall(reading, usually),
+				reading,
+				job: s.running
+			};
+	}
+	if (s.next) return still('waiting', 'waiting', 'starting its job', s.next);
+
+	const went = last && jobState(last);
+	if (last && (went === 'failed' || went === 'rolled back') && late !== 0)
+		return still(
+			went,
+			went,
+			went === 'failed' ? `failed while ${phase(last)}` : `rolled back after ${phase(last)}`,
+			last
+		);
+	if (s.daemon === 'restarting') return still('done', 'updating', 'updating coeus', last);
+	if (s.follow?.paused) return still('done', 'paused', `stopped following ${s.follow.git_ref}`, last);
+	if (late) return still('behind', lag, lag, last);
+	if (reboots(s)) return still('done', 'reboot', 'waits for a reboot', last);
+	return still('done', '', 'current', last);
+}
+
+/** the newest deploy that failed on a machine and still matters */
+export function broken(card: MachineCard, now: Ms): JobCard | null {
+	const { state, job } = status(card, undefined, now);
+	return (state === 'failed' || state === 'rolled back') && job && changes(job.action) ? job : null;
+}
