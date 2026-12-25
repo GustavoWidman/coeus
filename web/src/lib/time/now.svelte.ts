@@ -1,6 +1,7 @@
 /**
  * The one clock the screens read: it moves once a second, and not at all while the page is
- * hidden. It is the server's, since every time the server sends is, and a device's own can be
+ * hidden or what is on screen may be old, so nothing on it seems to go on that nobody has heard
+ * of since. It is the server's, since every time the server sends is, and a device's own can be
  * minutes off.
  */
 
@@ -10,8 +11,11 @@ const CLOSE = 2000;
 let ahead = 0;
 let ms = $state(Date.now());
 let timer: ReturnType<typeof setInterval> | undefined;
+let still = false;
 
-const read = () => void (ms = Date.now() + ahead);
+function read() {
+	if (!still) ms = Date.now() + ahead;
+}
 
 function start() {
 	clearInterval(timer);
@@ -30,6 +34,15 @@ export const now = {
 	tell(server: number) {
 		const off = server - Date.now();
 		ahead = Math.abs(off) < CLOSE ? 0 : off;
+		read();
+	},
+	/** stands still, where it is or at the moment that what is on screen was true */
+	stop(at: number = ms) {
+		still = true;
+		ms = at;
+	},
+	go() {
+		still = false;
 		read();
 	}
 };

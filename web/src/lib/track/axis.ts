@@ -63,6 +63,8 @@ export function segments(
 	if (job.started_at === null) return [];
 	const is = stateOf(job);
 	const last = STOPPED[is];
+	// one that runs with nothing to say where it is runs on a machine nobody reaches
+	const going = reading ? 'run' : 'cut';
 	const took = spent(job, now);
 	if (!took.length)
 		return [
@@ -70,7 +72,7 @@ export function segments(
 				phase: null,
 				from: job.started_at,
 				to: job.finished_at ?? now,
-				tone: last ?? (is === 'running' ? 'run' : 'past')
+				tone: last ?? (is === 'running' ? going : 'past')
 			}
 		];
 
@@ -79,7 +81,7 @@ export function segments(
 		const from = at;
 		at += ms;
 		const end = i === took.length - 1;
-		const tone = end && is === 'running' ? 'run' : end && last ? last : null;
+		const tone = end && is === 'running' ? going : end && last ? last : null;
 		return { phase, from, to: at, tone: tone ?? (phase === 'activating' ? 'change' : 'past') };
 	});
 	if (!reading) return out;

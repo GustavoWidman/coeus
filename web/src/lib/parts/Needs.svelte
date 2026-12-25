@@ -47,7 +47,7 @@
 	const preview = $derived.by(() => {
 		const d = fleet.deployments.find((d) => !changes(d.action));
 		if (!d || now.ms - d.ordered_at > WEEK) return null;
-		const s = standing(d, () => ({}), now.ms);
+		const s = standing(d, fleet.look, now.ms);
 		if (s.state !== 'failed') return null;
 		const why = s.failed.map((r) => r.job && cause(r.job)).find(Boolean);
 		return { d, why, rows: s.failed, ended: s.ended ?? d.ordered_at };

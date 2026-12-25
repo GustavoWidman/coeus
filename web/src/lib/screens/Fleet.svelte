@@ -21,7 +21,6 @@
 	import { now } from '#lib/time/now.svelte.ts';
 	import Lanes from '#lib/track/Lanes.svelte';
 	import { width } from '#lib/ui/width.svelte.ts';
-	import type { Hostname } from '#lib/wire/types.ts';
 
 	const HOUR = 36e5;
 
@@ -51,12 +50,8 @@
 		})
 	);
 
-	const find = (host: string) => ({
-		card: fleet.machine(host),
-		progress: fleet.progress[host as Hostname]
-	});
-	const d = $derived(foremost(fleet.deployments, (d) => standing(d, find, now.ms)));
-	const s = $derived(d && standing(d, find, now.ms));
+	const d = $derived(foremost(fleet.deployments, (d) => standing(d, fleet.look, now.ms)));
+	const s = $derived(d && standing(d, fleet.look, now.ms));
 	const live = $derived(s?.live ? d : undefined);
 	const told = $derived(d && s && story(d, s, now.ms));
 	/** its lanes are news while it runs and for an hour after */
@@ -133,6 +128,13 @@
 				word: true,
 				figure: `${lost.length} unreachable`,
 				line: names(lost.map((m) => m.card.host))
+			};
+		const unheard = machines.filter((m) => !m.card.state);
+		if (unheard.length)
+			return {
+				word: true,
+				figure: 'connecting',
+				line: names(unheard.map((m) => m.card.host))
 			};
 		const late = machines.filter((m) => behind(m.card.state));
 		if (late.length)

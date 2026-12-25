@@ -54,12 +54,13 @@ export class Fleet {
 		this.link = link;
 	}
 
-	/** shows a snapshot this device kept from `savedAt`, until the stream sends its own */
-	restore(snapshot: Extract<FleetEvent, { kind: 'snapshot' }>, savedAt: Ms) {
-		if (this.ready) return;
+	/** shows a snapshot this device kept from `savedAt`, unless the stream has sent its own */
+	restore(snapshot: Extract<FleetEvent, { kind: 'snapshot' }>, savedAt: Ms): boolean {
+		if (this.ready) return false;
 		this.one(snapshot);
 		this.cached = true;
 		if (this.link !== 'live') this.asOf = savedAt;
+		return true;
 	}
 
 	/** the fleet as a snapshot, to keep for the next launch */
@@ -83,6 +84,12 @@ export class Fleet {
 	machine(host: string) {
 		return this.machines.find((m) => m.host === host);
 	}
+
+	/** a machine and what its job last told, as the derivations ask for them */
+	look = (host: string) => ({
+		card: this.machine(host),
+		progress: this.progress[host as Hostname]
+	});
 
 	/** this device had a machine reboot, which it is said to do until it is back */
 	rebooting(host: Hostname, at: Ms) {
