@@ -175,6 +175,7 @@ impl Fixture {
                 served_by: "lab".parse()?,
                 access,
                 push: Some(Push::Fixed(Self::push())),
+                control: false,
             },
         );
         let _ = self.jobs.set(site.jobs.clone());

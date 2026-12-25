@@ -61,6 +61,7 @@ pub fn start(
             served_by: "lab".parse().unwrap(),
             access,
             push,
+            control: false,
         },
     )
 }

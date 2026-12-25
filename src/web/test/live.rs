@@ -65,6 +65,7 @@ impl Live {
                 served_by: "lab".parse().unwrap(),
                 access: Access::Open(viewer()),
                 push: None,
+                control: false,
             },
         );
         source.feed(site.inputs.clone());

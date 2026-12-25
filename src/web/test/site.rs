@@ -186,6 +186,28 @@ async fn signing_in_is_no_route_of_the_public_site() {
     }
 }
 
+#[tokio::test]
+async fn orders_are_no_route_of_the_public_site() {
+    let dir = web_dir();
+    let sessions = sessions();
+    let browser = Browser::new();
+    let token = session(&sessions, &browser, Timestamp::now()).token;
+    let order = br#"{"kind":"reboot","host":"lab"}"#;
+
+    for web_dir in [None, Some(dir.path().to_owned())] {
+        let site = serving(&["lab"], signed_in(&sessions), web_dir);
+        for prefix in ["", "/api", "/auth"] {
+            let path = format!("{prefix}{}", crate::web::control::path(order));
+            let mut post = Request::post(&path).body(Body::from(&order[..])).unwrap();
+            *post.headers_mut() = browser.headers(&Method::POST, &path, &token, Timestamp::now());
+            let response = site.router.clone().oneshot(post).await.unwrap();
+            let status = response.status();
+            assert!(status.is_client_error(), "{path}: {status}");
+            assert_ne!(status, StatusCode::UNAUTHORIZED, "the session is good");
+        }
+    }
+}
+
 fn web_dir() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let write = |path: &str, contents: &str| {

@@ -1,6 +1,7 @@
 mod card;
 mod connector;
 mod contract;
+mod control;
 mod deployment;
 mod fixture;
 mod live;
