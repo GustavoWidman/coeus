@@ -103,6 +103,29 @@ describe('Listing', () => {
 		expect(l.errors).toEqual([6, 7]);
 	});
 
+	test('a build that ends without a word is one line', () => {
+		const builds = [
+			line('started', { kind: 'build', from: 'unit-sshd' }),
+			line('built in under a second', { kind: 'build', from: 'unit-sshd' }),
+			line('started', { kind: 'build', from: 'unit-smartd' }),
+			line('checking', { kind: 'output', from: 'unit-smartd' }),
+			line('built in 2s', { kind: 'build', from: 'unit-smartd' })
+		];
+		for (const show of [{}, { details: true }, { query: 'started' }, { from: 'unit-sshd' }]) {
+			const [whole, l] = [0, 1].map(() => new Listing(shape, { ...SHOW, ...show }));
+			whole.add(builds);
+			for (const one of builds) l.add([one]);
+			expect(l.shown).toEqual(whole.shown);
+			expect(l.height).toBe(whole.height);
+			expect(l.hits).toEqual(whole.hits);
+		}
+		const l = new Listing(shape);
+		l.add(builds);
+		expect(l.shown).toEqual([1, 2, 3, 4]);
+		l.set({ ...SHOW, details: true });
+		expect(l.shown).toHaveLength(5);
+	});
+
 	test('what one program says went wrong counts once, however many lines it takes', () => {
 		const l = new Listing(shape);
 		l.add([

@@ -69,11 +69,17 @@ export class Listing {
 
 	add(lines: LogLine[]) {
 		const from = this.lines.length;
+		const last = from - 1;
+		const listed = this.shown.at(-1) === last;
 		for (const line of lines) {
 			this.lines.push(line);
 			const text = shown(line.text);
 			this.texts.push(text);
 			this.low.push(text.text.toLowerCase());
+		}
+		if (listed && this.brief(last) && !this.shows(last)) {
+			this.shown.pop();
+			this.tops.pop();
 		}
 		this.place(from);
 	}
@@ -130,6 +136,12 @@ export class Listing {
 		return lo;
 	}
 
+	/** a build that starts and has nothing to say before it ends, whose end says it all */
+	brief(line: number) {
+		const [start, end] = [this.lines[line], this.lines[line + 1]];
+		return start?.kind === 'build' && end?.kind === 'build' && start.from === end.from;
+	}
+
 	private again() {
 		this.shown = [];
 		this.tops = [0];
@@ -146,7 +158,7 @@ export class Listing {
 			const line = lines[i];
 			if (line.kind === 'phase') this.phase = i;
 			const hit = query !== '' && line.kind !== 'phase' && this.low[i].includes(query);
-			if (!this.shows(line, hit, i)) continue;
+			if (!this.shows(i, hit)) continue;
 			const place = this.shown.push(i) - 1;
 			if (hit) this.hits.push(i);
 			if (wrong(line) && !this.follows(place)) this.errors.push(i);
@@ -165,11 +177,13 @@ export class Listing {
 		return !!before && wrong(before) && before.from === this.lines[this.shown[place]].from;
 	}
 
-	private shows(line: LogLine, hit: boolean, i: number) {
+	private shows(i: number, hit = this.hits.at(-1) === i) {
 		const { from, details, folded } = this.show;
-		if (from !== null) return line.from === from && (!line.detail || details || hit);
+		const line = this.lines[i];
+		const says = details || hit || (!line.detail && !this.brief(i));
+		if (from !== null) return line.from === from && says;
 		if (line.kind === 'phase') return true;
 		if (folded.has(this.phase) && this.phase < i) return false;
-		return !line.detail || details || hit;
+		return says;
 	}
 }
