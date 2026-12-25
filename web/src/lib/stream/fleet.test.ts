@@ -1,5 +1,15 @@
 import { describe, expect, test } from 'vitest';
-import { card, commit, deployment, finished, host, job, progress, T, vitals } from '#lib/test/cards.ts';
+import {
+	card,
+	commit,
+	deployment,
+	finished,
+	host,
+	job,
+	progress,
+	T,
+	vitals
+} from '#lib/test/cards.ts';
 import type { FleetEvent, Hostname, OrderId } from '#lib/wire/types.ts';
 import { Fleet } from './fleet.svelte.ts';
 

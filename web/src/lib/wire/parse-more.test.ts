@@ -35,9 +35,9 @@ test.each([
 });
 
 describe('parseLogEvent', () => {
-	test.each(contract.log.map((e: any) => [e.kind, e]))(
+	test.each<[string, unknown]>(contract.log.map((e: any) => [e.kind, e]))(
 		'reads the contract %s whole',
-		(_: string, event: any) => {
+		(_, event) => {
 			expect(parseLogEvent(JSON.stringify(event))).toEqual(whole(event));
 		}
 	);
