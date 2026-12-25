@@ -204,18 +204,10 @@ impl DeployArgs {
         }
 
         let git_ref = self.git_ref();
-
-        let mut failures = Vec::new();
-        for host in fleet.hosts() {
-            let pinned = match fleet.connect(host).await {
-                Ok(mut client) => client.resolve(git_ref).await,
-                Err(unreach) => Err(unreach.into()),
-            };
-            match pinned {
-                Ok(pinned) => return Ok(Some(pinned.into())),
-                Err(error) => failures.push(format!("{host}: {error}")),
-            }
-        }
+        let failures = match fleet.pin(fleet.hosts(), git_ref).await {
+            Ok(pinned) => return Ok(Some(pinned.into())),
+            Err(failures) => failures,
+        };
 
         if failures.is_empty() {
             bail!("no machine to resolve {git_ref} on");
@@ -224,8 +216,8 @@ impl DeployArgs {
             "{}",
             say::error(format!("no machine could resolve {git_ref}"))
         );
-        for failure in failures {
-            eprintln!("    {failure}");
+        for (host, error) in failures {
+            eprintln!("    {host}: {error}");
         }
         Ok(None)
     }
