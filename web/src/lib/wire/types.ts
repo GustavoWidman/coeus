@@ -21,6 +21,8 @@ export type FleetEvent =
 /** what a browser receives first, and again whenever it cannot resume */
 export type Snapshot = {
   schema: number;
+  /** the time on the server, which every other time here is told in */
+  now: Ms;
   /** the web app build this server serves */
   build: string;
   served_by: Hostname;

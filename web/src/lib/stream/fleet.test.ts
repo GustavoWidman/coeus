@@ -16,6 +16,7 @@ import { Fleet } from './fleet.svelte.ts';
 const snapshot = (over: Partial<Extract<FleetEvent, { kind: 'snapshot' }>> = {}): FleetEvent => ({
 	kind: 'snapshot',
 	schema: 2,
+	now: T,
 	build: '',
 	served_by: host('lab'),
 	viewer: { login: 'gustavo@github', device: 'iphone', expires_at: T },

@@ -277,6 +277,11 @@ impl Fixture {
         status
     }
 
+    /// the moment it is in the simulated fleet
+    pub fn now(&self) -> Timestamp {
+        Timestamp(self.clock.lock().unwrap().world.now)
+    }
+
     /// the newest `limit` jobs `host` remembers, as its daemon answers
     pub fn history(&self, host: &Hostname, limit: u32) -> Result<Vec<JobSummary>> {
         let at = place(host)?;

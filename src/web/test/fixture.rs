@@ -139,6 +139,10 @@ async fn the_story_starts_mid_rollout() {
     assert_eq!(status["now"], START);
     assert_eq!(status["speed"], 0.0);
     let snapshot = fleet_at(&router).await;
+    assert_eq!(
+        snapshot["now"], START,
+        "a browser tells times by this clock"
+    );
 
     let lab = &machine(&snapshot, "lab")["state"];
     assert_eq!(lab["running"]["id"], 61);

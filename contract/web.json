@@ -3,6 +3,7 @@
     {
       "kind": "snapshot",
       "schema": 2,
+      "now": 1758000000000,
       "build": "0.6.0-4f2a9c1",
       "served_by": "lab",
       "viewer": {

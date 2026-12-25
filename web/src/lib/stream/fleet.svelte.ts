@@ -29,6 +29,8 @@ export class Fleet {
 	commits = $state.raw<ReadonlyMap<string, CommitView>>(new Map());
 	servedBy = $state.raw<Hostname | null>(null);
 	schema = 0;
+	/** the server's time when it sent the last snapshot */
+	now: Ms = 0;
 	build = '';
 	viewer = $state.raw<Viewer | null>(null);
 	link = $state<Link>('connecting');
@@ -65,6 +67,7 @@ export class Fleet {
 		return {
 			kind: 'snapshot',
 			schema: this.schema,
+			now: this.now,
 			build: this.build,
 			served_by: this.servedBy,
 			viewer: this.viewer,
@@ -94,6 +97,7 @@ export class Fleet {
 		switch (e.kind) {
 			case 'snapshot':
 				this.cached = false;
+				this.now = e.now;
 				this.schema = e.schema;
 				this.build = e.build;
 				this.machines = e.machines;
