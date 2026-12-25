@@ -49,6 +49,8 @@ export interface Local {
 	removed: string | null;
 	/** why the last attempt to subscribe failed */
 	failed: string | null;
+	/** the browser would not say whether it holds a subscription */
+	silent: boolean;
 }
 
 export type Control =
@@ -57,6 +59,9 @@ export type Control =
 	| { kind: 'install' }
 	/** the app's worker, which subscribes, never finished installing */
 	| { kind: 'unready' }
+	| { kind: 'silent' }
+	/** nothing to subscribe with, since the server did not answer */
+	| { kind: 'unasked'; why: string }
 	| { kind: 'off'; removed: string | null; failed: string | null }
 	| { kind: 'asking' }
 	| { kind: 'denied' }
@@ -68,7 +73,13 @@ export type Control =
 	/** subscribed, but the server could not read the list to say whether it holds it */
 	| { kind: 'unknown'; why: string };
 
-export const QUIET: Local = { asking: false, changed: false, removed: null, failed: null };
+export const QUIET: Local = {
+	asking: false,
+	changed: false,
+	removed: null,
+	failed: null,
+	silent: false
+};
 
 export function control(
 	server: Server,
@@ -82,8 +93,9 @@ export function control(
 		return browser.ios && !browser.standalone ? { kind: 'install' } : { kind: 'absent' };
 	if (browser.permission === 'denied') return { kind: 'denied' };
 	if (local.asking) return { kind: 'asking' };
+	if (local.silent) return { kind: 'silent' };
+	if (server.kind === 'failed') return { kind: mine ? 'unknown' : 'unasked', why: server.why };
 	if (!mine) return { kind: 'off', removed: local.removed, failed: local.failed };
-	if (server.kind === 'failed') return { kind: 'unknown', why: server.why };
 	if (mine.key !== null && unpad(mine.key) !== unpad(server.push.key)) return { kind: 'rotated' };
 	if (server.push.subscribed.includes(mine.hash)) return { kind: 'on' };
 	return local.changed

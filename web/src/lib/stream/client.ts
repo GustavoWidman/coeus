@@ -33,6 +33,37 @@ export function split(text: string): { messages: Message[]; rest: string } {
 	return { messages, rest };
 }
 
+/** the server says something every 15 seconds, so silence for longer means the connection is gone */
+export const SILENCE = 20_000;
+
+/** what comes of `promise`, given up on after too long a silence */
+export async function heard<T>(
+	promise: Promise<T>,
+	abort: AbortController,
+	silence = SILENCE
+): Promise<T> {
+	const timer = setTimeout(() => abort.abort(), silence);
+	try {
+		return await promise;
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
+/** a stream's messages, as many at a time as came together, until it ends or falls silent */
+export async function* told(body: ReadableStream<Uint8Array>, abort: AbortController) {
+	const reader = body.getReader();
+	const text = new TextDecoder();
+	let rest = '';
+	for (;;) {
+		const { done, value } = await heard(reader.read(), abort);
+		if (done) return;
+		const got = split(rest + text.decode(value, { stream: true }));
+		rest = got.rest;
+		yield got.messages;
+	}
+}
+
 const DELAYS = [500, 1000, 2000, 5000, 10000];
 /** how often to ask again while no host serves the site, as the banner's hairline drains */
 export const DOWN_PERIOD = 15_000;
@@ -81,18 +112,11 @@ export function connect(url: string, on: Listener) {
 	});
 
 	/** reads messages until the stream ends; true if it ended because the session did */
-	async function read(body: ReadableStream<Uint8Array>) {
-		const reader = body.getReader();
-		const text = new TextDecoder();
-		let rest = '';
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) return false;
-			const got = split(rest + text.decode(value, { stream: true }));
-			rest = got.rest;
+	async function read(body: ReadableStream<Uint8Array>, abort: AbortController) {
+		for await (const messages of told(body, abort)) {
 			const events: FleetEvent[] = [];
 			let expired = false;
-			for (const m of got.messages) {
+			for (const m of messages) {
 				try {
 					const e = parseFleetEvent(m.data);
 					if (e.kind === 'expired') expired = true;
@@ -107,6 +131,7 @@ export function connect(url: string, on: Listener) {
 			if (events.length) on.events(events);
 			if (expired) return true;
 		}
+		return false;
 	}
 
 	async function run() {
@@ -119,14 +144,15 @@ export function connect(url: string, on: Listener) {
 			try {
 				const headers = await on.sign(path.pathname + path.search);
 				if (cursor) headers['last-event-id'] = cursor;
-				const res = await fetch(url, { headers, cache: 'no-store', signal: abort.signal });
+				const asked = fetch(url, { headers, cache: 'no-store', signal: abort.signal });
+				const res = await heard(asked, abort);
 				status = res.status;
 				got = answer(res.status, res.headers);
 				if (got === 'open' && res.body) {
 					// a stream resumed with nothing new says nothing until something changes
 					failures = 0;
 					on.link('live');
-					if (await read(res.body)) got = 'refused';
+					if (await read(res.body, abort)) got = 'refused';
 				} else await res.body?.cancel();
 			} catch {}
 			if (got === 'refused') {

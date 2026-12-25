@@ -3,7 +3,7 @@
  * whenever the connection breaks or the page hides and shows again.
  */
 import { device } from '#lib/auth/device.ts';
-import { split } from '#lib/stream/client.ts';
+import { heard, told } from '#lib/stream/client.ts';
 import { ParseError } from '#lib/wire/parse.ts';
 
 export interface Following<E> {
@@ -32,16 +32,9 @@ export function follow<E>(on: Following<E>): () => void {
 	const shown = () => (document.hidden ? abort?.abort() : wake?.());
 	document.addEventListener('visibilitychange', shown);
 
-	async function read(body: ReadableStream<Uint8Array>): Promise<boolean> {
-		const reader = body.getReader();
-		const text = new TextDecoder();
-		let rest = '';
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) return false;
-			const got = split(rest + text.decode(value, { stream: true }));
-			rest = got.rest;
-			for (const m of got.messages) {
+	async function read(body: ReadableStream<Uint8Array>, abort: AbortController) {
+		for await (const messages of told(body, abort)) {
+			for (const m of messages) {
 				try {
 					if (on.event(on.parse(m.data))) return true;
 				} catch (e) {
@@ -50,6 +43,7 @@ export function follow<E>(on: Following<E>): () => void {
 				}
 			}
 		}
+		return false;
 	}
 
 	async function run() {
@@ -61,11 +55,11 @@ export function follow<E>(on: Following<E>): () => void {
 			try {
 				const path = on.path();
 				const headers = await device.headers('GET', path);
-				const res = await fetch(path, { headers, cache: 'no-store', signal });
+				const res = await heard(fetch(path, { headers, cache: 'no-store', signal }), abort);
 				if (res.ok && res.body) {
 					failures = 0;
 					on.problem(null);
-					if (await read(res.body)) return;
+					if (await read(res.body, abort)) return;
 				} else on.problem((await res.text()).split('\n')[0] || `${res.status}`);
 			} catch (e) {
 				if (stopped.signal.aborted) return;
