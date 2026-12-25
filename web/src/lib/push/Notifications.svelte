@@ -1,12 +1,13 @@
 <!--
 	Notifications on this device: turning them on, the subscription to add to the fleet's list,
-	and whether the list has it. It loads only where it shows, on the device screen and the
+	and whether the list has it. It loads only where it shows, on the settings screen and the
 	signed-in page, outside every screen's first load.
 -->
 <script lang="ts">
-	import { onDestroy, untrack } from 'svelte';
+	import { onDestroy } from 'svelte';
 	import { device } from '#lib/auth/device.ts';
-	import Dot from '#lib/ui/Dot.svelte';
+	import type { State } from '#lib/derive/job.ts';
+	import Glyph from '#lib/dial/Glyph.svelte';
 	import { ios, noun, standalone } from '#lib/ui/platform.ts';
 	import type { PushView } from '#lib/wire/types.ts';
 	import { changed } from './changed.ts';
@@ -24,7 +25,6 @@
 		type Mine,
 		type Server
 	} from './state.ts';
-	import './push.css';
 
 	/** `name` is the device's name in the session, which names its entry in the list */
 	let { name, signin = false }: { name: string; signin?: boolean } = $props();
@@ -162,17 +162,6 @@
 		} catch {}
 	}
 
-	/** the dot rings when the device turns on while the control is up, not when it opens on */
-	let ring = $state(false);
-	let last: Control['kind'] = 'loading';
-	$effect(() => {
-		const kind = c.kind;
-		untrack(() => {
-			if (kind !== last) ring = kind === 'on' && last !== 'loading';
-			last = kind;
-		});
-	});
-
 	// while away, the person may have changed the permission in Settings, or committed the entry
 	// and deployed
 	const shown = () => {
@@ -190,136 +179,138 @@
 	ask();
 	start();
 
-	const dot = (c: Control) =>
+	const tint = (c: Control): State | null =>
 		c.kind === 'on'
-			? 'ok'
+			? 'done'
 			: c.kind === 'denied' || c.kind === 'stale' || c.kind === 'unknown'
-				? 'warn'
+				? 'rolled back'
 				: c.kind === 'asking' || c.kind === 'uncommitted'
-					? 'wait'
-					: 'idle';
+					? 'waiting'
+					: null;
+
+	const says = $derived.by((): [string, string] | null => {
+		const { ios } = browser;
+		switch (c.kind) {
+			case 'off':
+				return ['off', 'Get told how each deploy went, and when a machine is in trouble.'];
+			case 'asking':
+				return ['asking', 'Allow notifications in the prompt.'];
+			case 'denied':
+				return [
+					'blocked',
+					ios
+						? 'Turn them on in Settings, Notifications, coeus.'
+						: 'Allow them for this site in the browser, then come back.'
+				];
+			case 'install':
+				return [
+					'only in the Home Screen app',
+					'In Safari tap Share, Add to Home Screen, and open coeus from there.'
+				];
+			case 'uncommitted':
+				return ['one step left', 'Add this to the subscription list and deploy it.'];
+			case 'stale':
+				return [
+					'changed',
+					`This ${word} got a new subscription. Put it in the old one's place in the list and deploy it.`
+				];
+			case 'on':
+				return ['on', `This ${word} hears of deploys and of machines in trouble.`];
+			case 'unknown':
+				return ['on this side', `Whether the list has this ${word} could not be read: ${c.why}.`];
+			default:
+				return null;
+		}
+	});
 </script>
 
-{#snippet block(text: string, what: string)}
-	<div class="entry">
-		<pre class="mono">{text}</pre>
-		<button class="cp tap" onclick={() => copy(text)}>{copied ? 'copied' : 'copy'}</button>
-	</div>
-	<p class="cmd mono">
-		{#if edit}{edit}{' '}{/if}<span class="m"># {what}</span>
-	</p>
-{/snippet}
-
-{#snippet removed(entry: string)}
-	<p class="note">
-		This {word} gets no more notifications. The list still has <b class="mono">"{entry}"</b>: remove
-		it, then deploy.
-	</p>
-	{#if edit}<p class="cmd mono">{edit}</p>{/if}
-{/snippet}
-
-{#if signin}
-	{#if c.kind === 'off' || c.kind === 'asking'}
-		<button class="btn q tap" disabled={c.kind === 'asking'} onclick={on}>
-			{c.kind === 'asking' ? 'Asking…' : 'Turn on notifications'}
-		</button>
-		{#if c.kind === 'off' && c.failed}<p class="probe mono bad">{c.failed}</p>{/if}
-	{:else if c.kind !== 'loading' && c.kind !== 'absent' && c.kind !== 'rotated'}
-		{#key c.kind}
-			<div class="push-in pin">
-				<div class="probe mono">
-					<span class="d" class:ring><Dot s={dot(c)} /></span><span>
-						{#if c.kind === 'on'}
-							notifications on · this {word} is in the list
-						{:else if c.kind === 'denied'}
-							notifications off in {browser.ios
-								? 'Settings › Notifications › coeus'
-								: 'site settings'}
-						{:else if c.kind === 'install'}
-							add coeus to the Home Screen to get notifications
-						{:else if c.kind === 'stale'}
-							this {word}'s subscription changed
-						{:else if c.kind === 'uncommitted'}
-							subscribed · commit this entry, then deploy
-						{:else if c.kind === 'unknown'}
-							subscribed · {c.why}
-						{/if}
-					</span>
-				</div>
-				{#if c.kind === 'uncommitted' || c.kind === 'stale'}
-					{@render block(
-						pretty(c.entry),
-						c.kind === 'stale' ? 'put it in place of the old entry' : 'add this entry to the array'
-					)}
-				{/if}
-			</div>
-		{/key}
-	{/if}
-{:else if c.kind !== 'absent'}
-	<section class="push" aria-busy={server.kind === 'loading'}>
-		<div class="lbl">
-			<span>Notifications</span>
-			<hr />
-		</div>
-		{#if c.kind === 'loading' || c.kind === 'rotated'}
-			<div class="pr">
-				<Dot s="idle" />
-				<div><b class="m">…</b></div>
-			</div>
-		{:else}
-			{#key c.kind}
-				<div class="pin">
-					<div class="pr">
-						<span class="d" class:ring><Dot s={dot(c)} /></span>
-						<div>
-							{#if c.kind === 'off'}
-								<b>Off</b>
-								<p>Each deploy's summary, machines catching up, and norn's trouble.</p>
-							{:else if c.kind === 'asking'}
-								<b>Asking…</b>
-								<p>Allow notifications in the prompt.</p>
-							{:else if c.kind === 'denied'}
-								<b>Off in {browser.ios ? 'Settings' : 'site settings'}</b>
-								<p>
-									{browser.ios
-										? 'Turn them on in Settings › Notifications › coeus.'
-										: 'This browser blocks them for this site; allow them in its site settings.'}
-								</p>
-							{:else if c.kind === 'install'}
-								<b>Add coeus to the Home Screen to get notifications</b>
-								<p>In Safari, Share › Add to Home Screen, then open coeus from there.</p>
-							{:else if c.kind === 'uncommitted'}
-								<b>Subscribed · not in the list yet</b>
-								<p>Commit this entry to the subscription list, then deploy.</p>
-							{:else if c.kind === 'stale'}
-								<b>This {word}'s subscription changed</b>
-								<p>Put this entry in place of its old one in the list, then deploy.</p>
-							{:else if c.kind === 'on'}
-								<b>On</b>
-								<p>Deploys, catch-ups and norn on this {word}.</p>
-							{:else if c.kind === 'unknown'}
-								<b>Subscribed</b>
-								<p>Whether the list has it is unknown: {c.why}.</p>
-							{/if}
-						</div>
-						{#if c.kind === 'off' || c.kind === 'asking'}
-							<button class="pb tap" disabled={c.kind === 'asking'} onclick={on}>Turn on</button>
-						{:else if c.kind === 'on' || c.kind === 'uncommitted' || c.kind === 'stale' || c.kind === 'unknown'}
-							<button class="pb q tap" onclick={off}>Turn off</button>
-						{/if}
-					</div>
-					{#if c.kind === 'off' && c.failed}<p class="note bad">{c.failed}</p>{/if}
-					{#if c.kind === 'off' && c.removed}{@render removed(c.removed)}{/if}
-					{#if c.kind === 'uncommitted' || c.kind === 'stale'}
-						{@render block(
-							pretty(c.entry),
-							c.kind === 'stale'
-								? 'put it in place of the old entry'
-								: 'add this entry to the array'
-						)}
+{#if c.kind !== 'absent'}
+	<section class="push" class:signin aria-busy={server.kind === 'loading'}>
+		{#if !signin}<h2>notifications</h2>{/if}
+		<div>
+			<div class="row">
+				<div class="says">
+					{#if says}
+						<p class="is">
+							{#if tint(c)}<Glyph state={tint(c)!} size={16} />{/if}{signin
+								? `notifications: ${says[0]}`
+								: says[0]}
+						</p>
+						<p class="sub">{says[1]}</p>
+					{:else}
+						<p class="sub">asking</p>
 					{/if}
 				</div>
-			{/key}
-		{/if}
+				{#if c.kind === 'off' || c.kind === 'asking'}
+					<button class="btn" disabled={c.kind === 'asking'} onclick={on}>turn on</button>
+				{:else if !signin && (c.kind === 'on' || c.kind === 'uncommitted' || c.kind === 'stale' || c.kind === 'unknown')}
+					<button class="btn" onclick={off}>turn off</button>
+				{/if}
+			</div>
+			{#if c.kind === 'off' && c.failed}<p class="bad more">{c.failed}</p>{/if}
+			{#if c.kind === 'off' && c.removed}
+				<p class="sub more">
+					The list still has <span class="mono">{c.removed}</span>. Take it out and deploy it.
+				</p>
+				{#if edit}<p class="mono sub more">{edit}</p>{/if}
+			{/if}
+			{#if c.kind === 'uncommitted' || c.kind === 'stale'}
+				{@const text = pretty(c.entry)}
+				<pre>{text}</pre>
+				<div class="foot">
+					<button class="btn" onclick={() => copy(text)}>{copied ? 'copied' : 'copy'}</button>
+					{#if edit}<span class="mono sub">{edit}</span>{/if}
+				</div>
+			{/if}
+		</div>
 	</section>
 {/if}
+
+<style>
+	.row {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 16px;
+	}
+
+	.signin {
+		display: block;
+		padding: 20px 0 0;
+		border-top: 1px solid var(--rule);
+	}
+
+	.is {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-weight: 500;
+	}
+
+	.says {
+		max-width: 60ch;
+	}
+
+	.more {
+		margin-top: 8px;
+		overflow-wrap: anywhere;
+	}
+
+	pre {
+		margin-top: 12px;
+		padding: 12px 14px;
+		border-radius: var(--r1);
+		background: var(--bg2);
+		font: 400 13px/1.5 var(--m);
+		white-space: pre-wrap;
+		word-break: break-all;
+	}
+
+	.foot {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px 14px;
+		margin-top: 10px;
+	}
+</style>
