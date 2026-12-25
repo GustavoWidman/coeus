@@ -91,7 +91,7 @@
 							{#if orders.on && again(job.source)}
 								<Act
 									act="retry {card.host}"
-									label="retry {card.host}"
+									label="retry on {card.host}"
 									run={() => retry(card.host, job)}
 									primary
 								/>
