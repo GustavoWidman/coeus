@@ -2,15 +2,16 @@
  * The fleet as the stream last described it. Every entity arrives whole and replaces the one
  * before it, so each lives in a raw value that changes identity only when the entity does.
  */
-import { landed } from '#lib/derive/transition.ts';
 import type {
+	CommitView,
 	DeploymentView,
 	FleetEvent,
 	Hostname,
 	LiveProgress,
 	MachineCard,
 	Ms,
-	Viewer
+	Viewer,
+	VitalsView
 } from '#lib/wire/types.ts';
 
 /**
@@ -19,20 +20,13 @@ import type {
  */
 export type Link = 'connecting' | 'live' | 'retrying' | 'down';
 
-/** a job that just reached a machine's history, and when the page saw it arrive */
-export interface Landed {
-	host: Hostname;
-	job: number;
-	at: number;
-}
-
-const sameList = (a: string[], b: string[]) =>
-	a.length === b.length && a.every((x, i) => x === b[i]);
-
 export class Fleet {
 	machines = $state.raw<MachineCard[]>([]);
 	progress = $state.raw<Partial<Record<Hostname, LiveProgress>>>({});
+	vitals = $state.raw<Partial<Record<Hostname, VitalsView>>>({});
 	deployments = $state.raw<DeploymentView[]>([]);
+	/** every commit the fleet's revisions name, by revision, newest first */
+	commits = $state.raw<ReadonlyMap<string, CommitView>>(new Map());
 	servedBy = $state.raw<Hostname | null>(null);
 	schema = 0;
 	build = '';
@@ -44,9 +38,6 @@ export class Fleet {
 	asOf = $state<Ms | null>(null);
 	/** what is on screen came from this device's cache, and the stream has not replaced it */
 	cached = $state(false);
-	/** counts changes to a machine or a deployment; the live dot rings on each */
-	beat = $state(0);
-	landed = $state.raw<Landed[]>([]);
 
 	get ready() {
 		return this.servedBy !== null;
@@ -79,7 +70,9 @@ export class Fleet {
 			viewer: this.viewer,
 			machines: this.machines,
 			progress: Object.values(this.progress) as LiveProgress[],
-			deployments: this.deployments
+			vitals: Object.values(this.vitals) as VitalsView[],
+			deployments: this.deployments,
+			commits: [...this.commits.values()]
 		};
 	}
 
@@ -87,21 +80,14 @@ export class Fleet {
 		return this.machines.find((m) => m.host === host);
 	}
 
-	/** whether the event moves things on screen, rather than changing numbers in place */
-	structural(e: FleetEvent) {
-		if (e.kind === 'expired') return false;
-		if (e.kind !== 'progress') return true;
-		const was = this.progress[e.progress.host];
-		return !was || was.job !== e.progress.job || !sameList(was.active, e.progress.active);
+	apply(events: FleetEvent[]) {
+		for (const e of events) this.one(e);
 	}
 
-	apply(events: FleetEvent[]) {
-		let changed = false;
-		for (const e of events) {
-			changed ||= e.kind !== 'progress' && this.structural(e);
-			this.one(e);
-		}
-		if (changed) this.beat++;
+	/** learns commits that came with something older than the stream tells of */
+	learn(commits: CommitView[]) {
+		if (commits.every((c) => this.commits.has(c.rev))) return;
+		this.commits = new Map([...this.commits, ...commits.map((c) => [c.rev, c] as const)]);
 	}
 
 	private one(e: FleetEvent) {
@@ -112,22 +98,16 @@ export class Fleet {
 				this.build = e.build;
 				this.machines = e.machines;
 				this.progress = Object.fromEntries(e.progress.map((p) => [p.host, p]));
+				this.vitals = Object.fromEntries(e.vitals.map((v) => [v.host, v]));
 				this.deployments = e.deployments;
+				this.commits = new Map(e.commits.map((c) => [c.rev, c]));
 				this.servedBy = e.served_by;
 				this.viewer = e.viewer;
 				return;
 			case 'machine': {
 				const next = e.machine;
 				const i = this.machines.findIndex((m) => m.host === next.host);
-				const jobs = landed(this.machines[i], next);
 				this.machines = i < 0 ? [...this.machines, next] : this.machines.with(i, next);
-				if (jobs.length) {
-					const at = Date.now();
-					this.landed = [
-						...this.landed.filter((l) => l.host !== next.host),
-						...jobs.map((job) => ({ host: next.host, job, at }))
-					];
-				}
 				return;
 			}
 			case 'progress':
@@ -138,6 +118,12 @@ export class Fleet {
 				this.progress = rest;
 				return;
 			}
+			case 'vitals':
+				this.vitals = { ...this.vitals, [e.vitals.host]: e.vitals };
+				return;
+			case 'commits':
+				this.commits = new Map(e.commits.map((c) => [c.rev, c]));
+				return;
 			case 'deployment': {
 				const d = e.deployment;
 				this.deployments = [...this.deployments.filter((x) => x.order !== d.order), d].sort(
