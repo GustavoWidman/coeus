@@ -324,5 +324,6 @@
 		align-items: center;
 		gap: 8px 14px;
 		margin-top: 10px;
+		overflow-wrap: anywhere;
 	}
 </style>

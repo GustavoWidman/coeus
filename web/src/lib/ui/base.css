@@ -180,6 +180,21 @@ main:focus {
 	column-gap: 56px;
 }
 
+/* how the thing named above it stands, the mark beside the first line */
+.state {
+	display: flex;
+	gap: 9px;
+	margin: 6px 0 4px;
+}
+
+.state > .glyph {
+	margin-top: 1px;
+}
+
+.state b {
+	font-weight: 600;
+}
+
 /* names and what they are set to */
 .facts > div {
 	display: grid;

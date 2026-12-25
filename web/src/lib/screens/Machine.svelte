@@ -135,10 +135,13 @@
 				<h1>{host}</h1>
 				<p class="state">
 					<Glyph state={s.state} share={s.share} />
-					<span class:run={s.state === 'running'}>{s.line}</span>
-					{#if reboots(st) && s.line !== 'waits for a reboot'}<span class="sub">
-							, waits for a reboot
-						</span>{/if}
+					<span>
+						<span class:run={s.state === 'running'}>
+							{s.line}
+						</span>{#if reboots(st) && s.line !== 'waits for a reboot'}<span class="sub">
+								, waits for a reboot
+							</span>{/if}
+					</span>
 				</p>
 				{#if reason}<p class="sub">{reason}</p>{/if}
 			</div>
@@ -290,17 +293,6 @@
 		align-items: flex-start;
 		justify-content: space-between;
 		gap: 24px;
-	}
-
-	.state {
-		display: flex;
-		align-items: center;
-		gap: 9px;
-		margin-top: 6px;
-	}
-
-	.state .sub {
-		margin-left: -9px;
 	}
 
 	.empty {
