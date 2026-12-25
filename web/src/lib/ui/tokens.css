@@ -25,7 +25,7 @@
 	--on-tint: #fff;
 	--lift:
 		0 0 0 1px var(--rule), 0 2px 6px rgba(20, 20, 19, 0.06), 0 16px 48px rgba(20, 20, 19, 0.16);
-	--scrim: rgba(20, 20, 19, 0.28);
+	--scrim: rgba(246, 246, 243, 0.72);
 	--f:
 		'Instrument Sans', 'Instrument Sans Fallback', -apple-system, BlinkMacSystemFont, system-ui,
 		sans-serif;
@@ -60,7 +60,7 @@
 		--on-ink: #0b0b0c;
 		--on-tint: #0b0b0c;
 		--lift: 0 0 0 1px var(--rule2), 0 16px 48px rgba(0, 0, 0, 0.6);
-		--scrim: rgba(0, 0, 0, 0.6);
+		--scrim: rgba(11, 11, 12, 0.72);
 		color-scheme: dark;
 	}
 }
@@ -87,6 +87,6 @@
 	--on-ink: #0b0b0c;
 	--on-tint: #0b0b0c;
 	--lift: 0 0 0 1px var(--rule2), 0 16px 48px rgba(0, 0, 0, 0.6);
-	--scrim: rgba(0, 0, 0, 0.6);
+	--scrim: rgba(11, 11, 12, 0.72);
 	color-scheme: dark;
 }
