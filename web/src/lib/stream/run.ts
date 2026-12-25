@@ -6,6 +6,7 @@
  */
 import { device, due } from '#lib/auth/device.ts';
 import { go } from '#lib/nav/router.svelte.ts';
+import { outdated } from '#lib/update.ts';
 import { connect } from './client.ts';
 import { fleet } from './fleet.svelte.ts';
 import { keep, load } from './kept.ts';
@@ -25,7 +26,8 @@ connect('/api/stream', {
 		await device.end();
 		go({ screen: 'signin' }, { replace: true });
 		await device.signedIn();
-	}
+	},
+	outdated: () => void outdated()
 });
 
 async function renew() {

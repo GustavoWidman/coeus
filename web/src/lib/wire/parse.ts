@@ -32,6 +32,12 @@ import type {
 
 export class ParseError extends Error {}
 
+/** the version of the server's messages that this build reads */
+export const SCHEMA = 2;
+
+/** the server's messages are of another version, so none of them can be trusted to read right */
+export class Outdated extends ParseError {}
+
 export type Parser<T> = (value: unknown, at: string) => T;
 
 const fail = (at: string, want: string): never => {
@@ -263,9 +269,16 @@ const vitals = obj<VitalsView>({
 
 const viewer = obj<Viewer>({ login: str, device: str, expires_at: num });
 
+const schema: Parser<number> = (value, at) => {
+	const version = num(value, at);
+	if (version !== SCHEMA) throw new Outdated(`${at}: ${version}, not ${SCHEMA}`);
+	return version;
+};
+
 const event = tagged<FleetEvent>({
 	snapshot: obj({
-		schema: num,
+		// read first, since whatever follows it may have changed
+		schema,
 		build: str,
 		served_by: host,
 		viewer,

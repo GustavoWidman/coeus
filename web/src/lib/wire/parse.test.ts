@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { ParseError, parseFleetEvent } from './parse.ts';
+import { Outdated, ParseError, parseFleetEvent, SCHEMA } from './parse.ts';
 
 const contract = JSON.parse(
 	readFileSync(new URL('../../../../contract/web.json', import.meta.url), 'utf8')
@@ -35,6 +35,11 @@ describe('parseFleetEvent', () => {
 		const event = snapshot();
 		spoil(event);
 		expect(() => parseFleetEvent(JSON.stringify(event))).toThrow(ParseError);
+	});
+
+	test('knows a snapshot of another version, whatever else is in it', () => {
+		const other = JSON.stringify({ kind: 'snapshot', schema: SCHEMA + 1, fleet: 'renamed' });
+		expect(() => parseFleetEvent(other)).toThrow(Outdated);
 	});
 
 	test('refuses what is not JSON', () => {
