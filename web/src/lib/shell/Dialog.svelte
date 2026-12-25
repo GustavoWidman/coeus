@@ -8,6 +8,7 @@
 	import { reduced } from '#lib/motion/reduced.ts';
 	import Icon from '#lib/ui/Icon.svelte';
 	import { width } from '#lib/ui/width.svelte.ts';
+	import { modal } from './modal.ts';
 
 	let {
 		title,
@@ -48,12 +49,13 @@
 	}
 
 	const open = (dialog: HTMLDialogElement) => {
-		dialog.showModal();
+		const left = modal(close)(dialog);
 		// or the button that closes it would have the focus, and its ring
 		dialog.querySelector('h2')?.focus();
 		// the page under it must not scroll along with a finger on the sheet
 		document.documentElement.style.overflow = 'hidden';
 		return () => {
+			left();
 			document.documentElement.style.overflow = '';
 		};
 	};
