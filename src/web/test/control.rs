@@ -594,6 +594,34 @@ async fn a_ref_is_pinned_once_for_every_machine_of_an_order() {
 }
 
 #[tokio::test]
+async fn an_order_keeps_its_commit_when_the_first_machine_is_gone() {
+    let repo = GitFlake::init();
+    if !repo.resolvable() {
+        return;
+    }
+    let mut rig = Rig::new();
+    let lab = building(&mut rig, "lab", &repo).await;
+    let altar = building(&mut rig, "altar", &repo).await;
+    let router = rig.serving();
+    let first = repo.git(&["rev-parse", "HEAD"]);
+    let order = |hosts: &[&str]| deploy(ORDER, hosts, on_ref("deployed"));
+    assert_eq!(rig.outcomes(&router, &order(&["lab"])).await, [started(1)]);
+
+    // only the serving host still knows which commit the order was for
+    repo.git(&["commit", "--quiet", "--allow-empty", "-m", "second"]);
+    lab.stop();
+    assert_eq!(
+        rig.outcomes(&router, &order(&["lab", "altar"])).await,
+        [started(1), started(1)]
+    );
+    let Source::Git { rev, .. } = jobs(&altar).await[0].source else {
+        panic!("a ref deploys a commit");
+    };
+    assert_eq!(rev.to_string(), first);
+    altar.stop();
+}
+
+#[tokio::test]
 async fn a_machine_out_of_reach_holds_up_no_other() {
     let mut rig = Rig::new();
     let lab = rig.machine("lab").await;
