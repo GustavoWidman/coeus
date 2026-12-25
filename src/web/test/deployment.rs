@@ -1,15 +1,12 @@
 use super::{
-    NOW, ORDERED, RELEASE, SHA, card, catch_up, following, git, host, job, machine, release,
-    running, succeeded,
+    ORDERED, RELEASE, SHA, card, catch_up, deployments, following, git, host, job, machine,
+    release, running, succeeded,
 };
 use crate::{
     common::model::{Failure, Hostname, JobState, JobSummary, Outcome, Phase, Source, Timestamp},
-    web::{
-        derive,
-        view::{
-            ActionView, DeploymentRow, DeploymentView, LinkView, MachineCard, OriginView,
-            SourceView, UnreachView, Verdict, WaveView,
-        },
+    web::view::{
+        ActionView, DeploymentRow, DeploymentView, LinkView, MachineCard, OriginView, SourceView,
+        UnreachView, Verdict, WaveView,
     },
 };
 
@@ -44,7 +41,7 @@ fn an_order_splits_into_waves_where_its_jobs_pause() {
         )),
     ];
 
-    let deployments = derive::deployments(&cards, NOW);
+    let deployments = deployments(&cards);
     assert_eq!(
         rows(&deployments[0]),
         vec![
@@ -99,31 +96,10 @@ fn a_deployment_settles_when_its_last_job_finishes() {
         )),
     ];
 
-    let deployment = &derive::deployments(&cards, NOW)[0];
+    let deployment = &deployments(&cards)[0];
 
     assert_eq!(deployment.settled_at, finished_at(3_000));
     assert_eq!(deployment.waves.len(), 2);
-}
-
-#[test]
-fn only_the_five_newest_orders_of_the_last_day_show() {
-    let day = 24 * 60 * 60 * 1000;
-    let mut jobs: Vec<JobSummary> = (1..=7)
-        .map(|order| release(order, order, order as i64 * 60_000, succeeded()))
-        .collect();
-    jobs.push(release(8, 8, NOW.0 - ORDERED.0 - day - 1, succeeded()));
-    jobs.push(catch_up(9, "deployed", succeeded()));
-    let cards = [card(&machine("lab", jobs))];
-
-    let orders: Vec<String> = derive::deployments(&cards, NOW)
-        .into_iter()
-        .map(|deployment| deployment.order)
-        .collect();
-
-    assert_eq!(
-        orders,
-        [7, 6, 5, 4, 3].map(|order: u64| format!("{order:016x}"))
-    );
 }
 
 #[test]
@@ -176,7 +152,7 @@ fn machines_following_the_rolled_out_ref_join_the_deployment() {
     ];
 
     assert_eq!(
-        rows(&derive::deployments(&cards, NOW)[0]),
+        rows(&deployments(&cards)[0]),
         vec![
             row("lab", Some(0), Verdict::Done, Some(10)),
             row("asleep", None, Verdict::Pending, None),
@@ -202,7 +178,7 @@ fn a_catch_up_job_tells_which_ref_points_at_the_commit() {
     ];
 
     assert_eq!(
-        rows(&derive::deployments(&cards, NOW)[0]),
+        rows(&deployments(&cards)[0]),
         vec![
             row("lab", Some(0), Verdict::Done, Some(10)),
             row("waking", None, Verdict::CatchingUp, Some(50)),
@@ -223,7 +199,7 @@ fn a_rollback_has_no_followers() {
     ];
 
     assert_eq!(
-        rows(&derive::deployments(&cards, NOW)[0]),
+        rows(&deployments(&cards)[0]),
         vec![row("lab", Some(0), Verdict::Done, Some(10))]
     );
 }

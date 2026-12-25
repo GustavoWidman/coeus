@@ -6,6 +6,7 @@ mod daemon;
 mod deployment;
 mod encoding;
 mod fixture;
+mod history;
 mod jobs;
 mod live;
 mod log;
@@ -21,6 +22,8 @@ mod transcript;
 mod typescript;
 mod whois;
 
+use std::sync::Arc;
+
 use crate::{
     common::model::{
         Action, DaemonState, FdaStatus, Follow, HostInfo, Hostname, JobId, JobState, JobSummary,
@@ -29,7 +32,9 @@ use crate::{
     },
     web::{
         derive,
-        view::{LinkView, MachineCard},
+        fleet::Versioned,
+        history::{Commits, Past},
+        view::{CommitView, DeploymentView, LinkView, MachineCard},
     },
 };
 
@@ -153,6 +158,38 @@ pub fn following(mut machine: MachineView, git_ref: &str, latest: &str) -> Machi
         paused: false,
     });
     machine
+}
+
+/// the deployments the jobs on `cards` add up to, newest first
+pub fn deployments(cards: &[MachineCard]) -> Vec<DeploymentView> {
+    deployments_with(cards, Vec::new())
+}
+
+/// [deployments] of a fleet whose `commits` are known, newest first
+pub fn deployments_with(cards: &[MachineCard], commits: Vec<CommitView>) -> Vec<DeploymentView> {
+    let mut past = Past::new(cards.len());
+    for (place, card) in cards.iter().enumerate() {
+        if let Some(state) = &card.state {
+            let live = state.running.iter().chain(&state.next).cloned().collect();
+            past.report(place, live, state.recent.clone());
+        }
+    }
+    let cards: Vec<Versioned<Arc<MachineCard>>> = cards
+        .iter()
+        .map(|card| Versioned {
+            rev: 0,
+            value: Arc::new(card.clone()),
+        })
+        .collect();
+    let fleet = derive::Fleet {
+        cards: &cards,
+        past: &past,
+        commits: &Commits::new(commits),
+    };
+    past.orders()
+        .iter()
+        .filter_map(|(_, order)| fleet.deployment(*order))
+        .collect()
 }
 
 pub fn card(machine: &MachineView) -> MachineCard {

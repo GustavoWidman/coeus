@@ -1,21 +1,23 @@
 //! the dashboard's view, built from what daemons report by pure functions
 
-use std::{
-    cmp::Reverse,
-    collections::{BTreeMap, BTreeSet},
-};
+use std::{collections::BTreeMap, sync::Arc};
 
-use super::view::{
-    ActionView, DaemonStateView, DeploymentRow, DeploymentView, DiffSummary, DiffView, FollowView,
-    JobCard, JobStateView, LinkView, LiveProgress, MachineCard, MachineState, OriginView,
-    OutcomeView, PackageChangeView, PhaseView, PinnedView, PlatformView, SourceView, TallyView,
-    UnreachView, Verdict, WaveView,
+use super::{
+    fleet::Versioned,
+    history::{Commits, Past, Place, deploys},
+    jobs::Facts,
+    view::{
+        ActionView, CommitView, DaemonStateView, DeploymentRow, DeploymentView, DiffSummary,
+        DiffView, FleetChangeView, FollowView, JobCard, JobStateView, LinkView, LiveProgress,
+        MachineCard, MachineState, OriginView, OutcomeView, PackageChangeView, PhaseView,
+        PinnedView, PlatformView, SourceView, TallyView, UnreachView, Verdict, WaveView,
+    },
 };
 use crate::{
     client::{Link, Unreach},
     common::model::{
-        Action, ClosureDiff, DaemonState, Follow, JobState, JobSummary, JobView, MachineView,
-        Origin, Outcome, Phase, Platform, Source, Tally, Timestamp,
+        Action, ClosureDiff, DaemonState, Follow, Hostname, JobState, JobSummary, JobView,
+        MachineView, Origin, Outcome, Phase, Platform, Source, Tally, Timestamp,
     },
 };
 
@@ -83,100 +85,219 @@ pub fn progress(view: &MachineView) -> Option<LiveProgress> {
     })
 }
 
-/// how far back the dashboard shows deployments, in milliseconds
-const DEPLOYMENT_AGE: i64 = 24 * 60 * 60 * 1000;
-const DEPLOYMENTS: usize = 5;
 /// `coeus deploy` orders a wave's machines all at once, so a longer pause
 /// between two of an order's jobs starts the next wave
 const WAVE_GAP: i64 = 2_000;
+/// the most commits a deployment lists
+const COMMITS: usize = 30;
 
-/// the fleet's newest deployments, newest first. daemons know only jobs and
-/// the order each belongs to, so a deployment is the jobs that share an order,
-/// split into waves where the orders pause, plus the machines that take its
-/// commit by following a ref.
-pub fn deployments(cards: &[MachineCard], now: Timestamp) -> Vec<DeploymentView> {
-    let mut orders: BTreeMap<&str, Vec<Ordered>> = BTreeMap::new();
-    for (position, card) in cards.iter().enumerate() {
-        let Some(state) = &card.state else {
-            continue;
-        };
-        for job in jobs(state).filter(|job| job.origin != OriginView::Follow) {
-            orders.entry(&job.order).or_default().push(Ordered {
-                card,
-                position,
-                job,
-            });
-        }
-    }
-
-    let mut orders: Vec<Vec<Ordered>> = orders
-        .into_values()
-        .map(|mut jobs| {
-            jobs.sort_by_key(|ordered| (ordered.job.ordered_at, ordered.position));
-            jobs
-        })
-        .filter(|jobs| now.0.saturating_sub(jobs[0].job.ordered_at.0) < DEPLOYMENT_AGE)
-        .collect();
-    orders.sort_by_key(|jobs| Reverse(jobs[0].job.ordered_at));
-    orders.truncate(DEPLOYMENTS);
-
-    orders.iter().map(|jobs| deployment(jobs, cards)).collect()
+/// everything deployments are put together from
+#[derive(Clone, Copy)]
+pub struct Fleet<'a> {
+    /// in inventory order
+    pub cards: &'a [Versioned<Arc<MachineCard>>],
+    pub past: &'a Past,
+    pub commits: &'a Commits,
 }
 
-/// a machine's job of an order, `position` being the machine's place in the
-/// inventory
+/// a machine's job of an order
 struct Ordered<'a> {
-    card: &'a MachineCard,
-    position: usize,
+    place: Place,
     job: &'a JobCard,
 }
 
-/// `jobs` in the order they were ordered
-fn deployment(jobs: &[Ordered], cards: &[MachineCard]) -> DeploymentView {
-    let first = jobs[0].job;
-    let waves: Vec<&[Ordered]> = jobs
-        .chunk_by(|earlier, later| later.job.ordered_at.0 - earlier.job.ordered_at.0 <= WAVE_GAP)
-        .collect();
+impl Fleet<'_> {
+    /// one order across the fleet. daemons know only jobs and the order each
+    /// belongs to, so a deployment is the jobs that share an order, split into
+    /// waves where the orders pause, plus the machines that take its commit by
+    /// following a ref.
+    pub fn deployment(&self, order: u64) -> Option<DeploymentView> {
+        let mut jobs: Vec<Ordered> = self
+            .past
+            .ordered(order)
+            .map(|(place, job)| Ordered { place, job })
+            .collect();
+        jobs.sort_by_key(|ordered| ordered.job.ordered_at);
+        let first = jobs.first()?.job;
 
-    let mut rows: Vec<DeploymentRow> = waves
-        .iter()
-        .enumerate()
-        .flat_map(|(wave, jobs)| {
-            jobs.iter().map(move |ordered| DeploymentRow {
-                host: ordered.card.host.clone(),
-                wave: Some(wave as u32),
-                verdict: verdict(&ordered.job.state),
-                job: Some(ordered.job.clone()),
+        let mut waves: Vec<Vec<&Ordered>> = jobs
+            .chunk_by(|earlier, later| {
+                later.job.ordered_at.0 - earlier.job.ordered_at.0 <= WAVE_GAP
             })
+            .map(|wave| wave.iter().collect())
+            .collect();
+        for wave in &mut waves {
+            // each machine stamps its own job, so the order the jobs of a
+            // wave came in says nothing
+            wave.sort_by_key(|ordered| ordered.place);
+        }
+
+        let mut rows: Vec<DeploymentRow> = waves
+            .iter()
+            .enumerate()
+            .flat_map(|(wave, jobs)| {
+                jobs.iter().map(move |ordered| DeploymentRow {
+                    host: self.host(ordered.place),
+                    wave: Some(wave as u32),
+                    verdict: verdict(&ordered.job.state),
+                    job: Some(ordered.job.clone()),
+                })
+            })
+            .collect();
+        let mut commits = Vec::new();
+        if let SourceView::Git { rev, git_ref } = &first.source
+            && deploys(first.action)
+        {
+            rows.extend(self.followers(order, &jobs, rev, git_ref.as_deref()));
+            commits = self.brought(order, rev, git_ref.as_deref());
+        }
+
+        Some(DeploymentView {
+            order: first.order.clone(),
+            source: first.source.clone(),
+            origin: first.origin.clone(),
+            action: first.action,
+            commits,
+            ordered_at: first.ordered_at,
+            settled_at: settled(jobs.iter()),
+            waves: waves
+                .iter()
+                .map(|jobs| WaveView {
+                    name: None,
+                    hosts: jobs
+                        .iter()
+                        .map(|ordered| self.host(ordered.place))
+                        .collect(),
+                    started_at: jobs
+                        .iter()
+                        .map(|ordered| ordered.job.ordered_at)
+                        .min()
+                        .unwrap_or(first.ordered_at),
+                    settled_at: settled(jobs.iter().copied()),
+                })
+                .collect(),
+            rows,
         })
-        .collect();
-    if let SourceView::Git { rev, git_ref } = &first.source {
-        let ordered = |card: &MachineCard| jobs.iter().any(|job| job.card.host == card.host);
-        let others: Vec<&MachineCard> = cards.iter().filter(|card| !ordered(card)).collect();
-        rows.extend(followers(cards, &others, rev, git_ref.as_deref()));
     }
 
-    DeploymentView {
-        order: first.order.clone(),
-        source: first.source.clone(),
-        origin: first.origin.clone(),
-        action: first.action,
-        commits: Vec::new(),
-        ordered_at: first.ordered_at,
-        settled_at: settled(jobs),
-        waves: waves
+    /// how many commits the ref a machine follows is ahead of what the
+    /// machine runs, when both are known commits
+    pub fn behind(&self, state: &MachineState) -> Option<u32> {
+        let latest = state.follow.as_ref()?.latest.as_ref()?;
+        let SourceView::Git { rev, .. } = state.deployed.as_ref()? else {
+            return None;
+        };
+        let between = self.commits.between(rev, &latest.rev)?;
+        let ahead = between.iter().filter(|commit| self.counts(commit)).count();
+        Some(ahead as u32)
+    }
+
+    /// the commits `deployments` name, newest first
+    pub fn named(&self, deployments: &[DeploymentView]) -> Vec<CommitView> {
+        let revs = deployments.iter().flat_map(|deployment| {
+            let own = match &deployment.source {
+                SourceView::Git { rev, .. } => Some(rev),
+                _ => None,
+            };
+            own.into_iter()
+                .chain(&deployment.commits)
+                .map(String::as_str)
+        });
+        self.commits.named(revs)
+    }
+
+    fn host(&self, place: Place) -> Hostname {
+        self.cards[place].value.host.clone()
+    }
+
+    /// the commits an order brings on top of the one before it that deployed
+    /// the same ref, newest first
+    fn brought(&self, order: u64, rev: &str, git_ref: Option<&str>) -> Vec<String> {
+        let before = git_ref.and_then(|git_ref| self.past.before(git_ref, order));
+        let Some(SourceView::Git { rev: before, .. }) = before.map(|job| &job.source) else {
+            return Vec::new();
+        };
+        let between = self.commits.between(before, rev).unwrap_or_default();
+        between
             .iter()
-            .map(|jobs| WaveView {
-                name: None,
-                hosts: jobs
-                    .iter()
-                    .map(|ordered| ordered.card.host.clone())
-                    .collect(),
-                started_at: jobs[0].job.ordered_at,
-                settled_at: settled(jobs),
+            .filter(|commit| self.counts(commit))
+            .take(COMMITS)
+            .map(|commit| commit.rev.clone())
+            .collect()
+    }
+
+    /// the commits known come as one list, those of a branch that previews an
+    /// update among the ones deployed, and such a branch brings nothing
+    fn counts(&self, commit: &CommitView) -> bool {
+        !self.past.is_aside(&commit.rev)
+    }
+
+    /// rows for the machines not ordered that took commit `rev` by following
+    /// a ref, or will. a deploy from CI orders `main`, then moves the
+    /// `deployed` ref that sleeping machines follow to the same commit, so
+    /// both the ref deployed and any ref found at the commit lead to it. once
+    /// a newer order moved past the commit no machine takes it anymore, and
+    /// only those that did have a row.
+    fn followers(
+        &self,
+        order: u64,
+        ordered: &[Ordered],
+        rev: &str,
+        git_ref: Option<&str>,
+    ) -> Vec<DeploymentRow> {
+        let caught_up: Vec<(Place, &Arc<JobCard>)> = self.past.caught_up(rev).collect();
+        let led = |to: &str| {
+            git_ref == Some(to)
+                || caught_up.iter().any(|(_, job)| {
+                    matches!(&job.source, SourceView::Git { git_ref: Some(git_ref), .. } if git_ref == to)
+                })
+        };
+        let newest = git_ref.is_none_or(|git_ref| self.past.is_newest(git_ref, order));
+
+        let row = |(place, card): (Place, &Versioned<Arc<MachineCard>>)| {
+            if ordered.iter().any(|ordered| ordered.place == place) {
+                return None;
+            }
+            let state = card.value.state.as_ref()?;
+            let runs_it = matches!(
+                &state.deployed,
+                Some(SourceView::Git { rev: deployed, .. }) if deployed == rev
+            );
+            let follow = state.follow.as_ref().filter(|follow| !follow.paused);
+            let at_target = follow.is_some_and(|follow| self.target(&follow.git_ref) == Some(rev));
+            let on_the_way = follow.is_some_and(|follow| led(&follow.git_ref));
+            let awaited = at_target || (newest && on_the_way);
+            let job = caught_up
+                .iter()
+                .find(|(caught, _)| *caught == place)
+                .map(|(_, job)| *job);
+
+            let verdict = match (job, runs_it) {
+                (Some(job), runs_it) => caught(job, runs_it, awaited),
+                (None, true) if at_target || on_the_way => Verdict::CaughtUp,
+                (None, false) if awaited => Verdict::Pending,
+                (None, _) => return None,
+            };
+            Some(DeploymentRow {
+                host: card.value.host.clone(),
+                wave: None,
+                verdict,
+                job: job.map(|job| (**job).clone()),
             })
-            .collect(),
-        rows,
+        };
+        self.cards.iter().enumerate().filter_map(row).collect()
+    }
+
+    /// the commit `git_ref` points at, as the machine that saw it move last
+    /// found it: one asleep may remember where it pointed long ago
+    fn target(&self, git_ref: &str) -> Option<&str> {
+        self.cards
+            .iter()
+            .filter_map(|card| card.value.state.as_ref()?.follow.as_ref())
+            .filter(|follow| follow.git_ref == git_ref)
+            .filter_map(|follow| follow.latest.as_ref())
+            .max_by_key(|latest| latest.committed_at)
+            .map(|latest| latest.rev.as_str())
     }
 }
 
@@ -195,97 +316,106 @@ fn verdict(state: &JobStateView) -> Verdict {
     }
 }
 
-/// when the last of `jobs` finished, once all have
-fn settled(jobs: &[Ordered]) -> Option<Timestamp> {
-    jobs.iter()
-        .map(|ordered| ordered.job.finished_at)
-        .try_fold(Timestamp(i64::MIN), |last, finished| {
-            Some(last.max(finished?))
-        })
+/// how a catch-up goes. one a newer job replaced says nothing for as long as
+/// the machine still means to take the commit
+fn caught(job: &JobCard, runs_it: bool, awaited: bool) -> Verdict {
+    match &job.state {
+        JobStateView::Queued | JobStateView::Running { .. } => Verdict::CatchingUp,
+        JobStateView::Finished {
+            outcome: OutcomeView::Succeeded | OutcomeView::UpToDate,
+        } => Verdict::CaughtUp,
+        JobStateView::Finished {
+            outcome: OutcomeView::Superseded { .. },
+        } if runs_it => Verdict::CaughtUp,
+        JobStateView::Finished {
+            outcome: OutcomeView::Superseded { .. },
+        } if awaited => Verdict::Pending,
+        state @ JobStateView::Finished { .. } => verdict(state),
+    }
 }
 
-/// rows for the machines among `others` that take commit `rev` by following
-/// a ref: the ref it was deployed from, or any ref a machine of the fleet
-/// found pointing at it. a deploy from CI orders `main`, then moves the
-/// `deployed` ref that sleeping machines follow to the same commit.
-fn followers(
-    cards: &[MachineCard],
-    others: &[&MachineCard],
-    rev: &str,
-    git_ref: Option<&str>,
-) -> Vec<DeploymentRow> {
-    let states = || cards.iter().filter_map(|card| card.state.as_ref());
-    let pointing = states().filter_map(|state| {
-        let follow = state.follow.as_ref()?;
-        (follow.latest.as_ref()?.rev == rev).then_some(follow.git_ref.as_str())
-    });
-    let caught_up = states()
-        .flat_map(jobs)
-        .filter_map(|job| catch_up_ref(job, rev));
-    let refs: BTreeSet<&str> = git_ref
-        .into_iter()
-        .chain(pointing)
-        .chain(caught_up)
-        .collect();
+/// when the last of `jobs` finished, once all have
+fn settled<'a>(mut jobs: impl Iterator<Item = &'a Ordered<'a>>) -> Option<Timestamp> {
+    jobs.try_fold(Timestamp(i64::MIN), |last, ordered| {
+        Some(last.max(ordered.job.finished_at?))
+    })
+}
 
-    others
-        .iter()
-        .filter_map(|card| {
-            let state = card.state.as_ref()?;
-            let follow = state.follow.as_ref()?;
-            (!follow.paused && refs.contains(follow.git_ref.as_str()))
-                .then(|| follower(card, state, rev))
-        })
+/// whether a job got far enough to write what it changes: a closure is
+/// compared once it is built, and one found up to date is not
+pub fn may_have_diff(job: &JobCard) -> bool {
+    let past_building =
+        |phase: PhaseView| matches!(phase, PhaseView::Activating | PhaseView::Verifying);
+    match &job.state {
+        JobStateView::Queued => false,
+        JobStateView::Running { phase } => past_building(*phase),
+        JobStateView::Finished { outcome } => match outcome {
+            OutcomeView::Succeeded | OutcomeView::Interrupted => true,
+            OutcomeView::Failed { phase, .. } | OutcomeView::RolledBack { phase, .. } => {
+                past_building(*phase)
+            }
+            OutcomeView::UpToDate | OutcomeView::Cancelled | OutcomeView::Superseded { .. } => {
+                false
+            }
+        },
+    }
+}
+
+/// every machine's package changes as one list by name, each change once with
+/// the machines that made it alike
+pub fn fleet_changes(changes: Vec<(Hostname, DiffView)>) -> Vec<FleetChangeView> {
+    type Change = (String, Vec<String>, Vec<String>, i64);
+    let mut fleet: BTreeMap<Change, Vec<Hostname>> = BTreeMap::new();
+    for (host, diff) in changes {
+        for change in diff.changes {
+            let change = (change.name, change.before, change.after, change.size_delta);
+            fleet.entry(change).or_default().push(host.clone());
+        }
+    }
+    fleet
+        .into_iter()
+        .map(
+            |((name, before, after, size_delta), hosts)| FleetChangeView {
+                change: PackageChangeView {
+                    name,
+                    before,
+                    after,
+                    size_delta,
+                },
+                hosts,
+            },
+        )
         .collect()
 }
 
-/// the ref a catch-up job to `rev` followed
-fn catch_up_ref<'a>(job: &'a JobCard, rev: &str) -> Option<&'a str> {
-    match (&job.origin, &job.source) {
-        (
-            OriginView::Follow,
-            SourceView::Git {
-                rev: caught,
-                git_ref: Some(git_ref),
-            },
-        ) if caught == rev => Some(git_ref),
-        _ => None,
+/// adds to a job's card what its log told. the daemon keeps nix's last error
+/// as a failure's message, which may name only what the cause blocked
+pub fn tell(job: &mut JobCard, facts: &Facts) {
+    job.phases.clone_from(&facts.phases);
+    job.diff = facts.diff;
+    close(job);
+    if let Some(cause) = &facts.cause
+        && let JobStateView::Finished {
+            outcome: OutcomeView::Failed { message, .. } | OutcomeView::RolledBack { message, .. },
+        } = &mut job.state
+    {
+        message.clone_from(cause);
     }
 }
 
-fn follower(card: &MachineCard, state: &MachineState, rev: &str) -> DeploymentRow {
-    let catch_up = jobs(state)
-        .filter(|job| catch_up_ref(job, rev).is_some())
-        .max_by_key(|job| job.id);
-    let runs_it =
-        matches!(&state.deployed, Some(SourceView::Git { rev: deployed, .. }) if deployed == rev);
-
-    let verdict = match catch_up.map(|job| &job.state) {
-        Some(JobStateView::Queued | JobStateView::Running { .. }) => Verdict::CatchingUp,
-        Some(JobStateView::Finished {
-            outcome: OutcomeView::Succeeded | OutcomeView::UpToDate,
-        }) => Verdict::CaughtUp,
-        Some(JobStateView::Finished {
-            outcome: OutcomeView::Superseded { .. },
-        })
-        | None => match runs_it {
-            true => Verdict::CaughtUp,
-            false => Verdict::Pending,
-        },
-        Some(state @ JobStateView::Finished { .. }) => verdict(state),
-    };
-
-    DeploymentRow {
-        host: card.host.clone(),
-        wave: None,
-        verdict,
-        job: catch_up.cloned(),
-    }
+/// hands what the log of a running job told on to the card of the same job
+/// finished
+pub fn carry(ran: &JobCard, job: &mut JobCard) {
+    job.phases.clone_from(&ran.phases);
+    job.diff = ran.diff;
+    close(job);
 }
 
-/// every job a machine reported, wherever it sits
-fn jobs(state: &MachineState) -> impl Iterator<Item = &JobCard> {
-    state.running.iter().chain(&state.next).chain(&state.recent)
+/// the last phase of a finished job ended with it
+fn close(job: &mut JobCard) {
+    if let (Some(finished), Some(last)) = (job.finished_at, job.phases.last_mut()) {
+        last.ended_at.get_or_insert(finished);
+    }
 }
 
 impl From<&JobSummary> for JobCard {
