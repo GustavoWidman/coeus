@@ -27,17 +27,13 @@ use crate::{
 };
 
 /// how many browsers watch the fleet
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Audience(Arc<watch::Sender<usize>>);
 
 /// one browser that watches, until dropped
 pub struct Seat(Audience);
 
 impl Audience {
-    pub fn new() -> Self {
-        Self(Arc::new(watch::Sender::new(0)))
-    }
-
     pub fn join(&self) -> Seat {
         self.0.send_modify(|seated| *seated += 1);
         Seat(self.clone())
