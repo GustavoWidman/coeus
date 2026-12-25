@@ -28,7 +28,9 @@ use super::{
 };
 use crate::{
     client::AttachmentEvent,
-    common::model::{AttachFrame, ClosureDiff, Hostname, JobView},
+    common::model::{
+        AttachFrame, ClosureDiff, Hostname, JobEvent, JobView, Outcome, Stamped, Timestamp,
+    },
 };
 
 type Key = (Hostname, u64);
@@ -73,6 +75,12 @@ pub enum Loss {
         job: u64,
     },
     Unreachable(String),
+    /// the machine says the job is over, and then nothing: neither the rest
+    /// of its log nor that this is all of it
+    Unfinished {
+        host: Hostname,
+        job: u64,
+    },
     /// the simulated clock moved back, and the past with it; read again, the
     /// log is the one of the new past
     Rewound,
@@ -83,6 +91,9 @@ impl fmt::Display for Loss {
         match self {
             Self::Unknown { host, job } => write!(f, "{host} knows no job {job}"),
             Self::Unreachable(reason) => f.write_str(reason),
+            Self::Unfinished { host, job } => {
+                write!(f, "{host} never sent the end of job {job}'s log")
+            }
             Self::Rewound => f.write_str("the timeline moved back"),
         }
     }
@@ -187,6 +198,19 @@ impl Reading {
         ended
     }
 
+    /// the job is over, though its log does not say so
+    fn close(&self, outcome: Outcome) {
+        let at = {
+            let state = self.state.read().unwrap();
+            let finished = state.job.as_ref().and_then(|job| job.summary.finished_at);
+            finished.or_else(|| Some(state.lines.last()?.at))
+        };
+        self.add(&[AttachFrame::Event(Stamped {
+            at: at.unwrap_or_else(Timestamp::now),
+            event: JobEvent::Finished(outcome),
+        })]);
+    }
+
     /// waits until everything the log held is read, or `patience` runs out
     /// on a job still running
     async fn caught_up(&self, patience: Duration) -> Result<(), Loss> {
@@ -262,6 +286,9 @@ impl Jobs {
     /// a machine that sends nothing for this long after a log's beginning
     /// has sent all it holds
     const QUIET: Duration = Duration::from_millis(150);
+    /// and one that sends nothing for this long about a job that is over will
+    /// not send the rest
+    const SILENT: Duration = Duration::from_secs(10);
     /// how often in a row a machine may hang up on a log, a longer wait
     /// after each: its daemon restarts when a deployment changes it
     const RETRIES: u32 = 7;
@@ -369,6 +396,7 @@ impl Jobs {
             .attach(host, *job, *offset)
             .await
             .map_err(lost)?;
+        let mut over = false;
         loop {
             let event = {
                 // a packet half read must not be dropped, so what a quiet
@@ -376,6 +404,14 @@ impl Jobs {
                 let mut next = pin!(feed.next());
                 match timeout(Self::QUIET, &mut next).await {
                     Ok(event) => event,
+                    Err(_) if over => {
+                        let unfinished = || Loss::Unfinished {
+                            host: host.clone(),
+                            job: *job,
+                        };
+                        let rest = timeout(Self::SILENT, next).await;
+                        rest.map_err(|_| unfinished())?
+                    }
                     Err(_) => {
                         self.quiet(key, reading);
                         next.await
@@ -384,6 +420,7 @@ impl Jobs {
             };
             match event.map_err(lost)? {
                 Some(AttachmentEvent::Started(summary)) => {
+                    over = summary.state.is_finished();
                     let mut state = reading.state.write().unwrap();
                     state.job.get_or_insert_with(|| JobView::queued(summary));
                 }
@@ -397,7 +434,10 @@ impl Jobs {
                         return Ok(());
                     }
                 }
-                Some(AttachmentEvent::Ended { .. }) => return Ok(()),
+                Some(AttachmentEvent::Ended { outcome, .. }) => {
+                    reading.close(outcome);
+                    return Ok(());
+                }
                 Some(AttachmentEvent::Screen(_)) => {}
                 None => {
                     let reason = format!("{host} hung up before job {job}'s log ended");

@@ -119,6 +119,45 @@ async fn a_finished_job_is_read_once_for_everyone() {
 }
 
 #[tokio::test]
+async fn a_log_cut_short_ends_as_its_job_did() {
+    let daemon = Daemon::start().await;
+    let (log, _) = building(3);
+    daemon.write(7, log.frames);
+    daemon.cut_short(7, Outcome::Cancelled, true);
+    let site = site(daemon.source());
+
+    let page = json(&site.router, LOG).await;
+    assert_eq!(page["live"], false);
+    let lines = page["lines"].as_array().unwrap();
+    assert_eq!(lines.last().unwrap()["text"], "cancelled");
+    let report = json(&site.router, JOB).await;
+    assert_eq!(report["job"]["state"]["outcome"]["kind"], "cancelled");
+    assert_eq!(report["builds"][0]["state"], "stopped");
+}
+
+#[tokio::test]
+async fn a_machine_silent_about_a_finished_job_is_given_up_on() {
+    let daemon = Daemon::start().await;
+    daemon.write(7, []);
+    daemon.cut_short(7, Outcome::Succeeded, false);
+    let jobs = Jobs::new(daemon.source());
+
+    let opening = tokio::spawn({
+        let jobs = jobs.clone();
+        async move { jobs.open(&host("harbor"), 7).await.map(drop) }
+    });
+    eventually("asked", || !daemon.asked().is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!opening.is_finished());
+    tokio::time::pause();
+    let lost = Loss::Unfinished {
+        host: host("harbor"),
+        job: 7,
+    };
+    assert_eq!(opening.await.unwrap(), Err(lost));
+}
+
+#[tokio::test]
 async fn a_running_job_is_followed_as_it_goes() {
     let daemon = Daemon::start().await;
     let (mut log, id) = building(3);

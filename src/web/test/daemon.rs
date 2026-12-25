@@ -12,7 +12,7 @@ use super::{host, job};
 use crate::{
     client::{Fleet, Tailnet, Targets},
     common::{
-        model::{AttachFrame, HostInfo, JobEvent, JobSelector, JobState, Platform},
+        model::{AttachFrame, HostInfo, JobEvent, JobSelector, JobState, Outcome, Platform},
         proto::{AttachBatch, AttachEnded, AttachStarted, Error, Packet, Role},
         stream::{EncryptedListener, EncryptedStream},
     },
@@ -22,6 +22,9 @@ use crate::{
 
 pub struct Daemon {
     logs: Arc<Mutex<BTreeMap<u64, Vec<AttachFrame>>>>,
+    /// how jobs ended whose logs do not say, and whether harbor says so once
+    /// it sent all of the log
+    over: Arc<Mutex<BTreeMap<u64, (Outcome, bool)>>>,
     /// the job and offset of every attach
     asked: Arc<Mutex<Vec<(u64, u64)>>>,
     changed: watch::Sender<()>,
@@ -51,6 +54,7 @@ impl Daemon {
         .unwrap();
         let daemon = Self {
             logs: Arc::default(),
+            over: Arc::default(),
             asked: Arc::default(),
             changed: watch::Sender::new(()),
             hung_up: watch::Sender::new(0),
@@ -59,10 +63,17 @@ impl Daemon {
         };
 
         let (logs, asked) = (daemon.logs.clone(), daemon.asked.clone());
+        let over = daemon.over.clone();
         let (changed, hung_up) = (daemon.changed.clone(), daemon.hung_up.clone());
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
-                let serving = serve(stream, logs.clone(), asked.clone(), changed.subscribe());
+                let serving = serve(
+                    stream,
+                    logs.clone(),
+                    over.clone(),
+                    asked.clone(),
+                    changed.subscribe(),
+                );
                 let mut hung_up = hung_up.subscribe();
                 tokio::spawn(async move {
                     tokio::select! {
@@ -105,6 +116,12 @@ impl Daemon {
         self.changed.send_replace(());
     }
 
+    /// job `job` ended with `outcome`, which its log does not say; harbor
+    /// `tells` that the log is over, or falls silent
+    pub fn cut_short(&self, job: u64, outcome: Outcome, tells: bool) {
+        self.over.lock().unwrap().insert(job, (outcome, tells));
+    }
+
     /// drops every connection, as a daemon that restarts does
     pub fn hang_up(&self) {
         self.hung_up.send_modify(|times| *times += 1);
@@ -119,6 +136,7 @@ impl Daemon {
 async fn serve(
     mut stream: EncryptedStream,
     logs: Arc<Mutex<BTreeMap<u64, Vec<AttachFrame>>>>,
+    over: Arc<Mutex<BTreeMap<u64, (Outcome, bool)>>>,
     asked: Arc<Mutex<Vec<(u64, u64)>>>,
     mut changed: watch::Receiver<()>,
 ) {
@@ -135,8 +153,12 @@ async fn serve(
         return;
     }
 
+    let over = over.lock().unwrap().get(&id.0).cloned();
+    let state = over.as_ref().map_or(JobState::Queued, |(outcome, _)| {
+        JobState::Finished(outcome.clone())
+    });
     let started = AttachStarted {
-        job: job(id.0, 1, 0, JobState::Queued),
+        job: job(id.0, 1, 0, state),
     };
     if stream.send(started).await.is_err() {
         return;
@@ -150,6 +172,10 @@ async fn serve(
             log[from..log.len().min(from + Daemon::BATCH)].to_vec()
         };
         if frames.is_empty() {
+            if let Some((outcome, true)) = over {
+                let _ = stream.send(AttachEnded { job: id, outcome }).await;
+                return;
+            }
             if changed.changed().await.is_err() {
                 return;
             }
