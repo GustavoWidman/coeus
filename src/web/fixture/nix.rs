@@ -277,8 +277,11 @@ impl Realise {
             }
             log.builder(id, line);
         }
-        log.stop(id);
+        // nix counts a failure, stops following the build, then says why
+        self.progress.builds.running -= 1;
         self.progress.builds.failed = 1;
+        self.count_builds(log);
+        log.stop(id);
         log.error(&cannot_build(broken, None));
         for (at, dependent) in needed.iter().enumerate() {
             if at + 1 == needed.len() {

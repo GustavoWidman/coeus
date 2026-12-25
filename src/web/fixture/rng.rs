@@ -2,7 +2,7 @@
 
 use sha2::{Digest, Sha256};
 
-/// mulberry32, the prototype's generator
+/// mulberry32
 #[derive(Clone, Debug)]
 pub struct Rng(u32);
 
