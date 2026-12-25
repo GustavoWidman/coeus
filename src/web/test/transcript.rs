@@ -20,7 +20,7 @@ fn read(log: &str) -> Vec<LogLine> {
 fn kinds(lines: &[LogLine]) -> Vec<(LineKind, Option<&str>, &str)> {
     lines
         .iter()
-        .map(|line| (line.kind, line.prefix.as_deref(), line.text.as_str()))
+        .map(|line| (line.kind, line.from.as_deref(), line.text.as_str()))
         .collect()
 }
 
@@ -99,7 +99,7 @@ fn a_failed_build_ends_in_nix_s_error_without_its_colors() {
     let builders: Vec<&str> = lines
         .iter()
         .filter(|line| line.kind == LineKind::Output)
-        .filter_map(|line| line.prefix.as_deref())
+        .filter_map(|line| line.from.as_deref())
         .collect();
     assert!(builders.contains(&"coeus-count-1794500001"));
     assert!(builders.contains(&"coeus-greet-1794500001"));
@@ -147,7 +147,7 @@ fn a_log_resumed_mid_build_leaves_its_builder_unnamed() {
     let first = &read(&resumed)[0];
 
     assert_eq!(
-        (first.kind, first.prefix.as_deref(), first.text.as_str()),
+        (first.kind, first.from.as_deref(), first.text.as_str()),
         (LineKind::Output, None, "broken line 1")
     );
 }
@@ -171,7 +171,7 @@ fn coeus_events_read_as_its_own_lines() {
                 pid: 4242,
                 version: "0.6.0".into(),
             },
-            Some((LineKind::Coeus, "runner started (coeus 0.6.0, attempt 2)")),
+            Some((LineKind::Note, "runner started (coeus 0.6.0, attempt 2)")),
         ),
         (
             JobEvent::Phase(Phase::Evaluating),
@@ -186,16 +186,16 @@ fn coeus_events_read_as_its_own_lines() {
                     .parse()
                     .unwrap(),
             },
-            Some((LineKind::Coeus, "system nixos-system-lab-26.11")),
+            Some((LineKind::Note, "system nixos-system-lab-26.11")),
         ),
         (JobEvent::Progress(Default::default()), None),
         (
             JobEvent::Diff(ClosureDiff::default()),
-            Some((LineKind::Coeus, "no package changes")),
+            Some((LineKind::Note, "no package changes")),
         ),
         (
             JobEvent::Diff(diff),
-            Some((LineKind::Coeus, "1 added · 0 B")),
+            Some((LineKind::Note, "1 added · 0 B")),
         ),
         (
             JobEvent::Note("the system already runs this generation".into()),
@@ -208,7 +208,7 @@ fn coeus_events_read_as_its_own_lines() {
         (
             JobEvent::Finished(Outcome::Failed(failure)),
             Some((
-                LineKind::Error,
+                LineKind::Failed,
                 "failed while building: builder for 'zfs.drv' failed",
             )),
         ),
@@ -223,10 +223,11 @@ fn coeus_events_read_as_its_own_lines() {
         let expected: Vec<LogLine> = expected
             .into_iter()
             .map(|(kind, text)| LogLine {
-                at: Some(at),
+                at,
                 kind,
                 text: text.into(),
-                prefix: None,
+                from: None,
+                detail: false,
             })
             .collect();
         assert_eq!(lines, expected, "{event:?}");

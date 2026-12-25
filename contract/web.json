@@ -2,7 +2,7 @@
   "fleet": [
     {
       "kind": "snapshot",
-      "schema": 1,
+      "schema": 2,
       "build": "0.6.0-4f2a9c1",
       "served_by": "lab",
       "viewer": {
@@ -37,7 +37,8 @@
                 "rev": "1111111111111111111111111111111111111111",
                 "committed_at": 1800000000000
               },
-              "paused": false
+              "paused": false,
+              "behind": null
             },
             "running": {
               "id": 62,
@@ -63,7 +64,8 @@
               "phase_started_at": 1800000090000,
               "toplevel": "/nix/store/h0myp2wfggr0x8pfacciv8sfhxyb845d-nixos-system-lab-26.11",
               "attempt": 1,
-              "changes": 14
+              "phases": [],
+              "diff": null
             },
             "next": {
               "id": 63,
@@ -88,7 +90,8 @@
               "phase_started_at": null,
               "toplevel": null,
               "attempt": 1,
-              "changes": null
+              "phases": [],
+              "diff": null
             },
             "recent": [
               {
@@ -116,7 +119,8 @@
                 "phase_started_at": null,
                 "toplevel": null,
                 "attempt": 1,
-                "changes": null
+                "phases": [],
+                "diff": null
               },
               {
                 "id": 60,
@@ -148,7 +152,8 @@
                 "phase_started_at": null,
                 "toplevel": null,
                 "attempt": 1,
-                "changes": null
+                "phases": [],
+                "diff": null
               },
               {
                 "id": 59,
@@ -178,7 +183,8 @@
                 "phase_started_at": null,
                 "toplevel": null,
                 "attempt": 1,
-                "changes": null
+                "phases": [],
+                "diff": null
               },
               {
                 "id": 58,
@@ -208,7 +214,8 @@
                 "phase_started_at": null,
                 "toplevel": null,
                 "attempt": 1,
-                "changes": null
+                "phases": [],
+                "diff": null
               },
               {
                 "id": 57,
@@ -236,7 +243,8 @@
                 "phase_started_at": null,
                 "toplevel": null,
                 "attempt": 1,
-                "changes": null
+                "phases": [],
+                "diff": null
               },
               {
                 "id": 56,
@@ -264,9 +272,43 @@
                 "phase_started_at": null,
                 "toplevel": null,
                 "attempt": 1,
-                "changes": null
+                "phases": [],
+                "diff": null
               }
-            ]
+            ],
+            "last_deploy": {
+              "id": 60,
+              "order": "000000000000503c",
+              "source": {
+                "kind": "git",
+                "rev": "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1",
+                "git_ref": "main"
+              },
+              "action": "test",
+              "origin": {
+                "kind": "github",
+                "repository": "r3dlust/nix",
+                "workflow": "deploy",
+                "run_id": 19458201337,
+                "attempt": 1,
+                "url": "https://github.com/r3dlust/nix/actions/runs/19458201337"
+              },
+              "state": {
+                "kind": "finished",
+                "outcome": {
+                  "kind": "superseded",
+                  "by": 61
+                }
+              },
+              "ordered_at": 1799827200000,
+              "started_at": 1799827201000,
+              "finished_at": 1799827260000,
+              "phase_started_at": null,
+              "toplevel": null,
+              "attempt": 1,
+              "phases": [],
+              "diff": null
+            }
           }
         },
         {
@@ -317,9 +359,41 @@
                 "phase_started_at": null,
                 "toplevel": null,
                 "attempt": 1,
-                "changes": null
+                "phases": [],
+                "diff": null
               }
-            ]
+            ],
+            "last_deploy": {
+              "id": 20,
+              "order": "00000000000000a1",
+              "source": {
+                "kind": "git",
+                "rev": "1111111111111111111111111111111111111111",
+                "git_ref": "main"
+              },
+              "action": "switch",
+              "origin": {
+                "kind": "user",
+                "user": "r3dlust",
+                "host": "altar"
+              },
+              "state": {
+                "kind": "finished",
+                "outcome": {
+                  "kind": "failed",
+                  "phase": "fetching",
+                  "message": "could not reach the forge"
+                }
+              },
+              "ordered_at": 1800000000800,
+              "started_at": 1800000001800,
+              "finished_at": 1800000060800,
+              "phase_started_at": null,
+              "toplevel": null,
+              "attempt": 1,
+              "phases": [],
+              "diff": null
+            }
           }
         },
         {
@@ -368,9 +442,39 @@
                 "phase_started_at": null,
                 "toplevel": null,
                 "attempt": 1,
-                "changes": null
+                "phases": [],
+                "diff": null
               }
-            ]
+            ],
+            "last_deploy": {
+              "id": 30,
+              "order": "00000000000000a1",
+              "source": {
+                "kind": "git",
+                "rev": "1111111111111111111111111111111111111111",
+                "git_ref": "main"
+              },
+              "action": "switch",
+              "origin": {
+                "kind": "user",
+                "user": "r3dlust",
+                "host": "altar"
+              },
+              "state": {
+                "kind": "finished",
+                "outcome": {
+                  "kind": "succeeded"
+                }
+              },
+              "ordered_at": 1800000006000,
+              "started_at": 1800000007000,
+              "finished_at": 1800000066000,
+              "phase_started_at": null,
+              "toplevel": null,
+              "attempt": 1,
+              "phases": [],
+              "diff": null
+            }
           }
         },
         {
@@ -414,10 +518,12 @@
               "phase_started_at": null,
               "toplevel": null,
               "attempt": 1,
-              "changes": null
+              "phases": [],
+              "diff": null
             },
             "next": null,
-            "recent": []
+            "recent": [],
+            "last_deploy": null
           }
         },
         {
@@ -451,11 +557,13 @@
                 "rev": "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1",
                 "committed_at": 1800000000000
               },
-              "paused": false
+              "paused": false,
+              "behind": null
             },
             "running": null,
             "next": null,
-            "recent": []
+            "recent": [],
+            "last_deploy": null
           }
         },
         {
@@ -480,7 +588,8 @@
                 "rev": "1111111111111111111111111111111111111111",
                 "committed_at": 1800000000000
               },
-              "paused": false
+              "paused": false,
+              "behind": null
             },
             "running": {
               "id": 50,
@@ -504,10 +613,12 @@
               "phase_started_at": null,
               "toplevel": null,
               "attempt": 1,
-              "changes": null
+              "phases": [],
+              "diff": null
             },
             "next": null,
-            "recent": []
+            "recent": [],
+            "last_deploy": null
           }
         },
         {
@@ -532,7 +643,8 @@
                 "rev": "1111111111111111111111111111111111111111",
                 "committed_at": 1800000000000
               },
-              "paused": false
+              "paused": false,
+              "behind": null
             },
             "running": null,
             "next": null,
@@ -561,9 +673,37 @@
                 "phase_started_at": null,
                 "toplevel": null,
                 "attempt": 1,
-                "changes": null
+                "phases": [],
+                "diff": null
               }
-            ]
+            ],
+            "last_deploy": {
+              "id": 51,
+              "order": "000000000000f011",
+              "source": {
+                "kind": "git",
+                "rev": "1111111111111111111111111111111111111111",
+                "git_ref": "deployed"
+              },
+              "action": "switch",
+              "origin": {
+                "kind": "follow"
+              },
+              "state": {
+                "kind": "finished",
+                "outcome": {
+                  "kind": "succeeded"
+                }
+              },
+              "ordered_at": 1800000120000,
+              "started_at": 1800000121000,
+              "finished_at": 1800000180000,
+              "phase_started_at": null,
+              "toplevel": null,
+              "attempt": 1,
+              "phases": [],
+              "diff": null
+            }
           }
         },
         {
@@ -610,6 +750,19 @@
           ]
         }
       ],
+      "vitals": [
+        {
+          "host": "lab",
+          "at": 1800000600000,
+          "cpu": 0.8125,
+          "cores": 16,
+          "memory_used": 21474836480,
+          "memory_total": 67108864000,
+          "disk_used": 412316860416,
+          "disk_total": 1000204886016,
+          "booted_at": 1798963200000
+        }
+      ],
       "deployments": [
         {
           "order": "00000000000000a1",
@@ -624,7 +777,9 @@
             "host": "altar"
           },
           "action": "switch",
-          "subject": null,
+          "commits": [
+            "1111111111111111111111111111111111111111"
+          ],
           "ordered_at": 1800000000000,
           "settled_at": null,
           "waves": [
@@ -652,53 +807,206 @@
               "host": "lab",
               "wave": 0,
               "verdict": "running",
-              "job": 62,
-              "diff": null
+              "job": {
+                "id": 62,
+                "order": "00000000000000a1",
+                "source": {
+                  "kind": "git",
+                  "rev": "1111111111111111111111111111111111111111",
+                  "git_ref": "main"
+                },
+                "action": "switch",
+                "origin": {
+                  "kind": "user",
+                  "user": "r3dlust",
+                  "host": "altar"
+                },
+                "state": {
+                  "kind": "running",
+                  "phase": "building"
+                },
+                "ordered_at": 1800000000000,
+                "started_at": 1800000001000,
+                "finished_at": null,
+                "phase_started_at": 1800000090000,
+                "toplevel": "/nix/store/h0myp2wfggr0x8pfacciv8sfhxyb845d-nixos-system-lab-26.11",
+                "attempt": 1,
+                "phases": [],
+                "diff": null
+              }
             },
             {
               "host": "nova",
               "wave": 0,
               "verdict": "failed",
-              "job": 20,
-              "diff": null
+              "job": {
+                "id": 20,
+                "order": "00000000000000a1",
+                "source": {
+                  "kind": "git",
+                  "rev": "1111111111111111111111111111111111111111",
+                  "git_ref": "main"
+                },
+                "action": "switch",
+                "origin": {
+                  "kind": "user",
+                  "user": "r3dlust",
+                  "host": "altar"
+                },
+                "state": {
+                  "kind": "finished",
+                  "outcome": {
+                    "kind": "failed",
+                    "phase": "fetching",
+                    "message": "could not reach the forge"
+                  }
+                },
+                "ordered_at": 1800000000800,
+                "started_at": 1800000001800,
+                "finished_at": 1800000060800,
+                "phase_started_at": null,
+                "toplevel": null,
+                "attempt": 1,
+                "phases": [],
+                "diff": null
+              }
             },
             {
               "host": "altar",
               "wave": 1,
               "verdict": "done",
-              "job": 30,
-              "diff": {
-                "changes": 3,
-                "size_delta": -94162125
+              "job": {
+                "id": 30,
+                "order": "00000000000000a1",
+                "source": {
+                  "kind": "git",
+                  "rev": "1111111111111111111111111111111111111111",
+                  "git_ref": "main"
+                },
+                "action": "switch",
+                "origin": {
+                  "kind": "user",
+                  "user": "r3dlust",
+                  "host": "altar"
+                },
+                "state": {
+                  "kind": "finished",
+                  "outcome": {
+                    "kind": "succeeded"
+                  }
+                },
+                "ordered_at": 1800000006000,
+                "started_at": 1800000007000,
+                "finished_at": 1800000066000,
+                "phase_started_at": null,
+                "toplevel": null,
+                "attempt": 1,
+                "phases": [],
+                "diff": {
+                  "changes": 3,
+                  "size_delta": -94162125
+                }
               }
             },
             {
               "host": "oracle",
               "wave": 1,
               "verdict": "running",
-              "job": 40,
-              "diff": null
+              "job": {
+                "id": 40,
+                "order": "00000000000000a1",
+                "source": {
+                  "kind": "git",
+                  "rev": "1111111111111111111111111111111111111111",
+                  "git_ref": "main"
+                },
+                "action": "switch",
+                "origin": {
+                  "kind": "user",
+                  "user": "r3dlust",
+                  "host": "altar"
+                },
+                "state": {
+                  "kind": "running",
+                  "phase": "activating"
+                },
+                "ordered_at": 1800000006500,
+                "started_at": 1800000007500,
+                "finished_at": null,
+                "phase_started_at": null,
+                "toplevel": null,
+                "attempt": 1,
+                "phases": [],
+                "diff": null
+              }
             },
             {
               "host": "laptop",
               "wave": null,
               "verdict": "pending",
-              "job": null,
-              "diff": null
+              "job": null
             },
             {
               "host": "tower",
               "wave": null,
               "verdict": "catching_up",
-              "job": 50,
-              "diff": null
+              "job": {
+                "id": 50,
+                "order": "000000000000f011",
+                "source": {
+                  "kind": "git",
+                  "rev": "1111111111111111111111111111111111111111",
+                  "git_ref": "deployed"
+                },
+                "action": "switch",
+                "origin": {
+                  "kind": "follow"
+                },
+                "state": {
+                  "kind": "running",
+                  "phase": "preparing"
+                },
+                "ordered_at": 1800000120000,
+                "started_at": 1800000121000,
+                "finished_at": null,
+                "phase_started_at": null,
+                "toplevel": null,
+                "attempt": 1,
+                "phases": [],
+                "diff": null
+              }
             },
             {
               "host": "mini",
               "wave": null,
               "verdict": "caught_up",
-              "job": 51,
-              "diff": null
+              "job": {
+                "id": 51,
+                "order": "000000000000f011",
+                "source": {
+                  "kind": "git",
+                  "rev": "1111111111111111111111111111111111111111",
+                  "git_ref": "deployed"
+                },
+                "action": "switch",
+                "origin": {
+                  "kind": "follow"
+                },
+                "state": {
+                  "kind": "finished",
+                  "outcome": {
+                    "kind": "succeeded"
+                  }
+                },
+                "ordered_at": 1800000120000,
+                "started_at": 1800000121000,
+                "finished_at": 1800000180000,
+                "phase_started_at": null,
+                "toplevel": null,
+                "attempt": 1,
+                "phases": [],
+                "diff": null
+              }
             }
           ]
         },
@@ -715,7 +1023,7 @@
             "host": "altar"
           },
           "action": "boot",
-          "subject": null,
+          "commits": [],
           "ordered_at": 1799999940000,
           "settled_at": null,
           "waves": [
@@ -733,10 +1041,48 @@
               "host": "lab",
               "wave": 0,
               "verdict": "waiting",
-              "job": 63,
-              "diff": null
+              "job": {
+                "id": 63,
+                "order": "00000000000000b2",
+                "source": {
+                  "kind": "snapshot",
+                  "label": "altar:~/nix",
+                  "nar_hash": "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
+                },
+                "action": "boot",
+                "origin": {
+                  "kind": "user",
+                  "user": "r3dlust",
+                  "host": "altar"
+                },
+                "state": {
+                  "kind": "queued"
+                },
+                "ordered_at": 1799999940000,
+                "started_at": 1799999941000,
+                "finished_at": null,
+                "phase_started_at": null,
+                "toplevel": null,
+                "attempt": 1,
+                "phases": [],
+                "diff": null
+              }
             }
           ]
+        }
+      ],
+      "commits": [
+        {
+          "rev": "1111111111111111111111111111111111111111",
+          "subject": "flake.lock: update",
+          "author": "r3dlust",
+          "committed_at": 1799999940000
+        },
+        {
+          "rev": "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1",
+          "subject": "lab: serve the photo library",
+          "author": "r3dlust",
+          "committed_at": 1799827200000
         }
       ]
     },
@@ -785,6 +1131,37 @@
       "host": "lab"
     },
     {
+      "kind": "vitals",
+      "vitals": {
+        "host": "lab",
+        "at": 1800000600000,
+        "cpu": 0.8125,
+        "cores": 16,
+        "memory_used": 21474836480,
+        "memory_total": 67108864000,
+        "disk_used": 412316860416,
+        "disk_total": 1000204886016,
+        "booted_at": 1798963200000
+      }
+    },
+    {
+      "kind": "commits",
+      "commits": [
+        {
+          "rev": "1111111111111111111111111111111111111111",
+          "subject": "flake.lock: update",
+          "author": "r3dlust",
+          "committed_at": 1799999940000
+        },
+        {
+          "rev": "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1",
+          "subject": "lab: serve the photo library",
+          "author": "r3dlust",
+          "committed_at": 1799827200000
+        }
+      ]
+    },
+    {
       "kind": "deployment",
       "deployment": {
         "order": "00000000000000a1",
@@ -799,7 +1176,9 @@
           "host": "altar"
         },
         "action": "switch",
-        "subject": null,
+        "commits": [
+          "1111111111111111111111111111111111111111"
+        ],
         "ordered_at": 1800000000000,
         "settled_at": null,
         "waves": [
@@ -827,53 +1206,292 @@
             "host": "lab",
             "wave": 0,
             "verdict": "running",
-            "job": 62,
-            "diff": null
+            "job": {
+              "id": 62,
+              "order": "00000000000000a1",
+              "source": {
+                "kind": "git",
+                "rev": "1111111111111111111111111111111111111111",
+                "git_ref": "main"
+              },
+              "action": "switch",
+              "origin": {
+                "kind": "user",
+                "user": "r3dlust",
+                "host": "altar"
+              },
+              "state": {
+                "kind": "running",
+                "phase": "building"
+              },
+              "ordered_at": 1800000000000,
+              "started_at": 1800000001000,
+              "finished_at": null,
+              "phase_started_at": 1800000090000,
+              "toplevel": "/nix/store/h0myp2wfggr0x8pfacciv8sfhxyb845d-nixos-system-lab-26.11",
+              "attempt": 1,
+              "phases": [],
+              "diff": null
+            }
           },
           {
             "host": "nova",
             "wave": 0,
             "verdict": "failed",
-            "job": 20,
-            "diff": null
+            "job": {
+              "id": 20,
+              "order": "00000000000000a1",
+              "source": {
+                "kind": "git",
+                "rev": "1111111111111111111111111111111111111111",
+                "git_ref": "main"
+              },
+              "action": "switch",
+              "origin": {
+                "kind": "user",
+                "user": "r3dlust",
+                "host": "altar"
+              },
+              "state": {
+                "kind": "finished",
+                "outcome": {
+                  "kind": "failed",
+                  "phase": "fetching",
+                  "message": "could not reach the forge"
+                }
+              },
+              "ordered_at": 1800000000800,
+              "started_at": 1800000001800,
+              "finished_at": 1800000060800,
+              "phase_started_at": null,
+              "toplevel": null,
+              "attempt": 1,
+              "phases": [],
+              "diff": null
+            }
           },
           {
             "host": "altar",
             "wave": 1,
             "verdict": "done",
-            "job": 30,
-            "diff": {
-              "changes": 3,
-              "size_delta": -94162125
+            "job": {
+              "id": 30,
+              "order": "00000000000000a1",
+              "source": {
+                "kind": "git",
+                "rev": "1111111111111111111111111111111111111111",
+                "git_ref": "main"
+              },
+              "action": "switch",
+              "origin": {
+                "kind": "user",
+                "user": "r3dlust",
+                "host": "altar"
+              },
+              "state": {
+                "kind": "finished",
+                "outcome": {
+                  "kind": "succeeded"
+                }
+              },
+              "ordered_at": 1800000006000,
+              "started_at": 1800000007000,
+              "finished_at": 1800000066000,
+              "phase_started_at": null,
+              "toplevel": null,
+              "attempt": 1,
+              "phases": [],
+              "diff": {
+                "changes": 3,
+                "size_delta": -94162125
+              }
             }
           },
           {
             "host": "oracle",
             "wave": 1,
             "verdict": "running",
-            "job": 40,
-            "diff": null
+            "job": {
+              "id": 40,
+              "order": "00000000000000a1",
+              "source": {
+                "kind": "git",
+                "rev": "1111111111111111111111111111111111111111",
+                "git_ref": "main"
+              },
+              "action": "switch",
+              "origin": {
+                "kind": "user",
+                "user": "r3dlust",
+                "host": "altar"
+              },
+              "state": {
+                "kind": "running",
+                "phase": "activating"
+              },
+              "ordered_at": 1800000006500,
+              "started_at": 1800000007500,
+              "finished_at": null,
+              "phase_started_at": null,
+              "toplevel": null,
+              "attempt": 1,
+              "phases": [],
+              "diff": null
+            }
           },
           {
             "host": "laptop",
             "wave": null,
             "verdict": "pending",
-            "job": null,
-            "diff": null
+            "job": null
           },
           {
             "host": "tower",
             "wave": null,
             "verdict": "catching_up",
-            "job": 50,
-            "diff": null
+            "job": {
+              "id": 50,
+              "order": "000000000000f011",
+              "source": {
+                "kind": "git",
+                "rev": "1111111111111111111111111111111111111111",
+                "git_ref": "deployed"
+              },
+              "action": "switch",
+              "origin": {
+                "kind": "follow"
+              },
+              "state": {
+                "kind": "running",
+                "phase": "preparing"
+              },
+              "ordered_at": 1800000120000,
+              "started_at": 1800000121000,
+              "finished_at": null,
+              "phase_started_at": null,
+              "toplevel": null,
+              "attempt": 1,
+              "phases": [],
+              "diff": null
+            }
           },
           {
             "host": "mini",
             "wave": null,
             "verdict": "caught_up",
-            "job": 51,
-            "diff": null
+            "job": {
+              "id": 51,
+              "order": "000000000000f011",
+              "source": {
+                "kind": "git",
+                "rev": "1111111111111111111111111111111111111111",
+                "git_ref": "deployed"
+              },
+              "action": "switch",
+              "origin": {
+                "kind": "follow"
+              },
+              "state": {
+                "kind": "finished",
+                "outcome": {
+                  "kind": "succeeded"
+                }
+              },
+              "ordered_at": 1800000120000,
+              "started_at": 1800000121000,
+              "finished_at": 1800000180000,
+              "phase_started_at": null,
+              "toplevel": null,
+              "attempt": 1,
+              "phases": [],
+              "diff": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "kind": "deployment",
+      "deployment": {
+        "order": "00000000000000a1",
+        "source": {
+          "kind": "git",
+          "rev": "1111111111111111111111111111111111111111",
+          "git_ref": "main"
+        },
+        "origin": {
+          "kind": "user",
+          "user": "r3dlust",
+          "host": "altar"
+        },
+        "action": "switch",
+        "commits": [
+          "1111111111111111111111111111111111111111"
+        ],
+        "ordered_at": 1800000000000,
+        "settled_at": null,
+        "waves": [
+          {
+            "name": null,
+            "hosts": [
+              "lab",
+              "nova"
+            ],
+            "started_at": 1800000000000,
+            "settled_at": null
+          },
+          {
+            "name": null,
+            "hosts": [
+              "altar",
+              "oracle"
+            ],
+            "started_at": 1800000006000,
+            "settled_at": null
+          }
+        ],
+        "rows": [
+          {
+            "host": "lab",
+            "wave": 0,
+            "verdict": "waiting",
+            "job": null
+          },
+          {
+            "host": "lab",
+            "wave": 0,
+            "verdict": "done",
+            "job": null
+          },
+          {
+            "host": "lab",
+            "wave": 0,
+            "verdict": "superseded",
+            "job": null
+          },
+          {
+            "host": "lab",
+            "wave": 0,
+            "verdict": "failed",
+            "job": null
+          },
+          {
+            "host": "lab",
+            "wave": 0,
+            "verdict": "rolled_back",
+            "job": null
+          },
+          {
+            "host": "lab",
+            "wave": 0,
+            "verdict": "cancelled",
+            "job": null
+          },
+          {
+            "host": "lab",
+            "wave": 0,
+            "verdict": "interrupted",
+            "job": null
           }
         ]
       }
@@ -888,99 +1506,172 @@
   ],
   "log": [
     {
-      "kind": "started",
-      "job": {
-        "id": 62,
-        "order": "00000000000000a1",
-        "source": {
-          "kind": "git",
-          "rev": "1111111111111111111111111111111111111111",
-          "git_ref": "main"
-        },
-        "action": "switch",
-        "origin": {
-          "kind": "user",
-          "user": "r3dlust",
-          "host": "altar"
-        },
-        "state": {
-          "kind": "running",
-          "phase": "building"
-        },
-        "ordered_at": 1800000000000,
-        "started_at": 1800000001000,
-        "finished_at": null,
-        "phase_started_at": 1800000090000,
-        "toplevel": "/nix/store/h0myp2wfggr0x8pfacciv8sfhxyb845d-nixos-system-lab-26.11",
-        "attempt": 1,
-        "changes": 14
-      }
-    },
-    {
       "kind": "lines",
       "lines": [
         {
           "at": 1800000001000,
-          "kind": "coeus",
-          "text": "runner started (coeus 0.6.0)",
-          "prefix": null
+          "kind": "note",
+          "text": "runner started (coeus 0.6.0)"
         },
         {
           "at": 1800000001200,
           "kind": "phase",
-          "text": "fetching",
-          "prefix": null
+          "text": "fetching"
         },
         {
-          "at": null,
+          "at": 1800000001200,
           "kind": "fetch",
-          "text": "copying path '/nix/store/fv6rgzamfwj334kf1xv8ms3y6x8nvirn-hello-2.12.3' from 'https://cache.nixos.org'",
-          "prefix": null
+          "text": "copying path '/nix/store/fv6rgzamfwj334kf1xv8ms3y6x8nvirn-hello-2.12.3' from 'https://cache.nixos.org'"
         },
         {
           "at": 1800000030000,
           "kind": "phase",
-          "text": "building",
-          "prefix": null
+          "text": "building"
         },
         {
-          "at": null,
+          "at": 1800000030000,
           "kind": "build",
-          "text": "building '/nix/store/9rfvhi1nqszqmny102jqxp2vmb6n0mk7-zfs-kernel-2.3.4.drv'",
-          "prefix": null
+          "text": "building '/nix/store/9rfvhi1nqszqmny102jqxp2vmb6n0mk7-zfs-kernel-2.3.4.drv'"
         },
         {
-          "at": null,
+          "at": 1800000030000,
           "kind": "output",
           "text": "CC [M]  module/zfs/arc.o",
-          "prefix": "zfs-kernel-2.3.4"
+          "from": "zfs-kernel-2.3.4"
         },
         {
-          "at": null,
+          "at": 1800000030000,
           "kind": "error",
-          "text": "error: cannot connect to 'ssh-ng://builder'",
-          "prefix": null
+          "text": "error: cannot connect to 'ssh-ng://builder'"
         },
         {
           "at": 1800000200000,
           "kind": "note",
-          "text": "the build fell back to building locally",
-          "prefix": null
+          "text": "the build fell back to building locally"
         },
         {
           "at": 1800000241000,
           "kind": "done",
-          "text": "succeeded",
-          "prefix": null
+          "text": "succeeded"
+        },
+        {
+          "at": 1800000000000,
+          "kind": "warning",
+          "text": "warning: unused variable `arc`",
+          "from": "zfs-kernel-2.3.4"
+        },
+        {
+          "at": 1800000000000,
+          "kind": "failed",
+          "text": "failed while building: zfs-kernel-2.3.4 failed to build"
         }
       ],
-      "end": 18342
+      "next": 240
     },
     {
-      "kind": "ended",
-      "outcome": {
-        "kind": "succeeded"
+      "kind": "report",
+      "report": {
+        "job": {
+          "id": 64,
+          "order": "00000000000000a3",
+          "source": {
+            "kind": "git",
+            "rev": "1111111111111111111111111111111111111111",
+            "git_ref": "main"
+          },
+          "action": "switch",
+          "origin": {
+            "kind": "user",
+            "user": "r3dlust",
+            "host": "altar"
+          },
+          "state": {
+            "kind": "finished",
+            "outcome": {
+              "kind": "failed",
+              "phase": "building",
+              "message": "zfs-kernel-2.3.4 failed to build"
+            }
+          },
+          "ordered_at": 1800000000000,
+          "started_at": 1800000001000,
+          "finished_at": 1800000060000,
+          "phase_started_at": null,
+          "toplevel": null,
+          "attempt": 1,
+          "phases": [
+            {
+              "phase": "fetching",
+              "started_at": 1800000001200,
+              "ended_at": 1800000030000
+            },
+            {
+              "phase": "building",
+              "started_at": 1800000030000,
+              "ended_at": 1800000200000
+            }
+          ],
+          "diff": null
+        },
+        "builds": [
+          {
+            "name": "hello-2.12.3",
+            "state": "built",
+            "started_at": 1800000030000,
+            "ended_at": 1800000094000,
+            "line": 5
+          },
+          {
+            "name": "zfs-kernel-2.3.4",
+            "state": "failed",
+            "started_at": 1800000030000,
+            "ended_at": 1800000199000,
+            "line": 6
+          },
+          {
+            "name": "firefox-121.0",
+            "state": "stopped",
+            "started_at": 1800000094000,
+            "ended_at": 1800000200000,
+            "line": 11
+          },
+          {
+            "name": "linux-6.12.4",
+            "state": "running",
+            "started_at": 1800000094000,
+            "ended_at": null,
+            "line": 12
+          }
+        ],
+        "downloads": {
+          "paths": 118,
+          "bytes": 421527552
+        },
+        "cause": {
+          "phase": "building",
+          "title": "zfs-kernel-2.3.4 failed to build",
+          "why": "fatal error: linux/blkdev.h: No such file or directory",
+          "package": "zfs-kernel-2.3.4",
+          "exit_code": 2,
+          "excerpt": [
+            "module/os/linux/zfs/abd_os.c:46:10: fatal error: linux/blkdev.h: No such file or directory",
+            "make: *** [Makefile:871: all] Error 2"
+          ],
+          "line": 231,
+          "blocked": [
+            "linux-6.12.4-modules",
+            "nixos-system-lab-26.11"
+          ]
+        },
+        "phase_lines": [
+          1,
+          4
+        ],
+        "lines": 240
       }
+    },
+    {
+      "kind": "ended"
     },
     {
       "kind": "expired"
@@ -1016,6 +1707,1016 @@
       }
     ]
   },
+  "page": {
+    "lines": [
+      {
+        "at": 1800000001000,
+        "kind": "note",
+        "text": "runner started (coeus 0.6.0)"
+      },
+      {
+        "at": 1800000001200,
+        "kind": "phase",
+        "text": "fetching"
+      },
+      {
+        "at": 1800000001200,
+        "kind": "fetch",
+        "text": "copying path '/nix/store/fv6rgzamfwj334kf1xv8ms3y6x8nvirn-hello-2.12.3' from 'https://cache.nixos.org'"
+      },
+      {
+        "at": 1800000030000,
+        "kind": "phase",
+        "text": "building"
+      },
+      {
+        "at": 1800000030000,
+        "kind": "build",
+        "text": "building '/nix/store/9rfvhi1nqszqmny102jqxp2vmb6n0mk7-zfs-kernel-2.3.4.drv'"
+      },
+      {
+        "at": 1800000030000,
+        "kind": "output",
+        "text": "CC [M]  module/zfs/arc.o",
+        "from": "zfs-kernel-2.3.4"
+      },
+      {
+        "at": 1800000030000,
+        "kind": "error",
+        "text": "error: cannot connect to 'ssh-ng://builder'"
+      },
+      {
+        "at": 1800000200000,
+        "kind": "note",
+        "text": "the build fell back to building locally"
+      },
+      {
+        "at": 1800000241000,
+        "kind": "done",
+        "text": "succeeded"
+      },
+      {
+        "at": 1800000000000,
+        "kind": "warning",
+        "text": "warning: unused variable `arc`",
+        "from": "zfs-kernel-2.3.4"
+      },
+      {
+        "at": 1800000000000,
+        "kind": "failed",
+        "text": "failed while building: zfs-kernel-2.3.4 failed to build"
+      }
+    ],
+    "next": 240,
+    "live": false
+  },
+  "past": {
+    "deployments": {
+      "deployments": [
+        {
+          "order": "00000000000000a1",
+          "source": {
+            "kind": "git",
+            "rev": "1111111111111111111111111111111111111111",
+            "git_ref": "main"
+          },
+          "origin": {
+            "kind": "user",
+            "user": "r3dlust",
+            "host": "altar"
+          },
+          "action": "switch",
+          "commits": [
+            "1111111111111111111111111111111111111111"
+          ],
+          "ordered_at": 1800000000000,
+          "settled_at": null,
+          "waves": [
+            {
+              "name": null,
+              "hosts": [
+                "lab",
+                "nova"
+              ],
+              "started_at": 1800000000000,
+              "settled_at": null
+            },
+            {
+              "name": null,
+              "hosts": [
+                "altar",
+                "oracle"
+              ],
+              "started_at": 1800000006000,
+              "settled_at": null
+            }
+          ],
+          "rows": [
+            {
+              "host": "lab",
+              "wave": 0,
+              "verdict": "running",
+              "job": {
+                "id": 62,
+                "order": "00000000000000a1",
+                "source": {
+                  "kind": "git",
+                  "rev": "1111111111111111111111111111111111111111",
+                  "git_ref": "main"
+                },
+                "action": "switch",
+                "origin": {
+                  "kind": "user",
+                  "user": "r3dlust",
+                  "host": "altar"
+                },
+                "state": {
+                  "kind": "running",
+                  "phase": "building"
+                },
+                "ordered_at": 1800000000000,
+                "started_at": 1800000001000,
+                "finished_at": null,
+                "phase_started_at": 1800000090000,
+                "toplevel": "/nix/store/h0myp2wfggr0x8pfacciv8sfhxyb845d-nixos-system-lab-26.11",
+                "attempt": 1,
+                "phases": [],
+                "diff": null
+              }
+            },
+            {
+              "host": "nova",
+              "wave": 0,
+              "verdict": "failed",
+              "job": {
+                "id": 20,
+                "order": "00000000000000a1",
+                "source": {
+                  "kind": "git",
+                  "rev": "1111111111111111111111111111111111111111",
+                  "git_ref": "main"
+                },
+                "action": "switch",
+                "origin": {
+                  "kind": "user",
+                  "user": "r3dlust",
+                  "host": "altar"
+                },
+                "state": {
+                  "kind": "finished",
+                  "outcome": {
+                    "kind": "failed",
+                    "phase": "fetching",
+                    "message": "could not reach the forge"
+                  }
+                },
+                "ordered_at": 1800000000800,
+                "started_at": 1800000001800,
+                "finished_at": 1800000060800,
+                "phase_started_at": null,
+                "toplevel": null,
+                "attempt": 1,
+                "phases": [],
+                "diff": null
+              }
+            },
+            {
+              "host": "altar",
+              "wave": 1,
+              "verdict": "done",
+              "job": {
+                "id": 30,
+                "order": "00000000000000a1",
+                "source": {
+                  "kind": "git",
+                  "rev": "1111111111111111111111111111111111111111",
+                  "git_ref": "main"
+                },
+                "action": "switch",
+                "origin": {
+                  "kind": "user",
+                  "user": "r3dlust",
+                  "host": "altar"
+                },
+                "state": {
+                  "kind": "finished",
+                  "outcome": {
+                    "kind": "succeeded"
+                  }
+                },
+                "ordered_at": 1800000006000,
+                "started_at": 1800000007000,
+                "finished_at": 1800000066000,
+                "phase_started_at": null,
+                "toplevel": null,
+                "attempt": 1,
+                "phases": [],
+                "diff": {
+                  "changes": 3,
+                  "size_delta": -94162125
+                }
+              }
+            },
+            {
+              "host": "oracle",
+              "wave": 1,
+              "verdict": "running",
+              "job": {
+                "id": 40,
+                "order": "00000000000000a1",
+                "source": {
+                  "kind": "git",
+                  "rev": "1111111111111111111111111111111111111111",
+                  "git_ref": "main"
+                },
+                "action": "switch",
+                "origin": {
+                  "kind": "user",
+                  "user": "r3dlust",
+                  "host": "altar"
+                },
+                "state": {
+                  "kind": "running",
+                  "phase": "activating"
+                },
+                "ordered_at": 1800000006500,
+                "started_at": 1800000007500,
+                "finished_at": null,
+                "phase_started_at": null,
+                "toplevel": null,
+                "attempt": 1,
+                "phases": [],
+                "diff": null
+              }
+            },
+            {
+              "host": "laptop",
+              "wave": null,
+              "verdict": "pending",
+              "job": null
+            },
+            {
+              "host": "tower",
+              "wave": null,
+              "verdict": "catching_up",
+              "job": {
+                "id": 50,
+                "order": "000000000000f011",
+                "source": {
+                  "kind": "git",
+                  "rev": "1111111111111111111111111111111111111111",
+                  "git_ref": "deployed"
+                },
+                "action": "switch",
+                "origin": {
+                  "kind": "follow"
+                },
+                "state": {
+                  "kind": "running",
+                  "phase": "preparing"
+                },
+                "ordered_at": 1800000120000,
+                "started_at": 1800000121000,
+                "finished_at": null,
+                "phase_started_at": null,
+                "toplevel": null,
+                "attempt": 1,
+                "phases": [],
+                "diff": null
+              }
+            },
+            {
+              "host": "mini",
+              "wave": null,
+              "verdict": "caught_up",
+              "job": {
+                "id": 51,
+                "order": "000000000000f011",
+                "source": {
+                  "kind": "git",
+                  "rev": "1111111111111111111111111111111111111111",
+                  "git_ref": "deployed"
+                },
+                "action": "switch",
+                "origin": {
+                  "kind": "follow"
+                },
+                "state": {
+                  "kind": "finished",
+                  "outcome": {
+                    "kind": "succeeded"
+                  }
+                },
+                "ordered_at": 1800000120000,
+                "started_at": 1800000121000,
+                "finished_at": 1800000180000,
+                "phase_started_at": null,
+                "toplevel": null,
+                "attempt": 1,
+                "phases": [],
+                "diff": null
+              }
+            }
+          ]
+        },
+        {
+          "order": "00000000000000b2",
+          "source": {
+            "kind": "snapshot",
+            "label": "altar:~/nix",
+            "nar_hash": "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
+          },
+          "origin": {
+            "kind": "user",
+            "user": "r3dlust",
+            "host": "altar"
+          },
+          "action": "boot",
+          "commits": [],
+          "ordered_at": 1799999940000,
+          "settled_at": null,
+          "waves": [
+            {
+              "name": null,
+              "hosts": [
+                "lab"
+              ],
+              "started_at": 1799999940000,
+              "settled_at": null
+            }
+          ],
+          "rows": [
+            {
+              "host": "lab",
+              "wave": 0,
+              "verdict": "waiting",
+              "job": {
+                "id": 63,
+                "order": "00000000000000b2",
+                "source": {
+                  "kind": "snapshot",
+                  "label": "altar:~/nix",
+                  "nar_hash": "sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
+                },
+                "action": "boot",
+                "origin": {
+                  "kind": "user",
+                  "user": "r3dlust",
+                  "host": "altar"
+                },
+                "state": {
+                  "kind": "queued"
+                },
+                "ordered_at": 1799999940000,
+                "started_at": 1799999941000,
+                "finished_at": null,
+                "phase_started_at": null,
+                "toplevel": null,
+                "attempt": 1,
+                "phases": [],
+                "diff": null
+              }
+            }
+          ]
+        }
+      ],
+      "commits": [
+        {
+          "rev": "1111111111111111111111111111111111111111",
+          "subject": "flake.lock: update",
+          "author": "r3dlust",
+          "committed_at": 1799999940000
+        },
+        {
+          "rev": "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1",
+          "subject": "lab: serve the photo library",
+          "author": "r3dlust",
+          "committed_at": 1799827200000
+        }
+      ],
+      "more": true
+    },
+    "deployment": {
+      "deployment": {
+        "order": "00000000000000a1",
+        "source": {
+          "kind": "git",
+          "rev": "1111111111111111111111111111111111111111",
+          "git_ref": "main"
+        },
+        "origin": {
+          "kind": "user",
+          "user": "r3dlust",
+          "host": "altar"
+        },
+        "action": "switch",
+        "commits": [
+          "1111111111111111111111111111111111111111"
+        ],
+        "ordered_at": 1800000000000,
+        "settled_at": null,
+        "waves": [
+          {
+            "name": null,
+            "hosts": [
+              "lab",
+              "nova"
+            ],
+            "started_at": 1800000000000,
+            "settled_at": null
+          },
+          {
+            "name": null,
+            "hosts": [
+              "altar",
+              "oracle"
+            ],
+            "started_at": 1800000006000,
+            "settled_at": null
+          }
+        ],
+        "rows": [
+          {
+            "host": "lab",
+            "wave": 0,
+            "verdict": "running",
+            "job": {
+              "id": 62,
+              "order": "00000000000000a1",
+              "source": {
+                "kind": "git",
+                "rev": "1111111111111111111111111111111111111111",
+                "git_ref": "main"
+              },
+              "action": "switch",
+              "origin": {
+                "kind": "user",
+                "user": "r3dlust",
+                "host": "altar"
+              },
+              "state": {
+                "kind": "running",
+                "phase": "building"
+              },
+              "ordered_at": 1800000000000,
+              "started_at": 1800000001000,
+              "finished_at": null,
+              "phase_started_at": 1800000090000,
+              "toplevel": "/nix/store/h0myp2wfggr0x8pfacciv8sfhxyb845d-nixos-system-lab-26.11",
+              "attempt": 1,
+              "phases": [],
+              "diff": null
+            }
+          },
+          {
+            "host": "nova",
+            "wave": 0,
+            "verdict": "failed",
+            "job": {
+              "id": 20,
+              "order": "00000000000000a1",
+              "source": {
+                "kind": "git",
+                "rev": "1111111111111111111111111111111111111111",
+                "git_ref": "main"
+              },
+              "action": "switch",
+              "origin": {
+                "kind": "user",
+                "user": "r3dlust",
+                "host": "altar"
+              },
+              "state": {
+                "kind": "finished",
+                "outcome": {
+                  "kind": "failed",
+                  "phase": "fetching",
+                  "message": "could not reach the forge"
+                }
+              },
+              "ordered_at": 1800000000800,
+              "started_at": 1800000001800,
+              "finished_at": 1800000060800,
+              "phase_started_at": null,
+              "toplevel": null,
+              "attempt": 1,
+              "phases": [],
+              "diff": null
+            }
+          },
+          {
+            "host": "altar",
+            "wave": 1,
+            "verdict": "done",
+            "job": {
+              "id": 30,
+              "order": "00000000000000a1",
+              "source": {
+                "kind": "git",
+                "rev": "1111111111111111111111111111111111111111",
+                "git_ref": "main"
+              },
+              "action": "switch",
+              "origin": {
+                "kind": "user",
+                "user": "r3dlust",
+                "host": "altar"
+              },
+              "state": {
+                "kind": "finished",
+                "outcome": {
+                  "kind": "succeeded"
+                }
+              },
+              "ordered_at": 1800000006000,
+              "started_at": 1800000007000,
+              "finished_at": 1800000066000,
+              "phase_started_at": null,
+              "toplevel": null,
+              "attempt": 1,
+              "phases": [],
+              "diff": {
+                "changes": 3,
+                "size_delta": -94162125
+              }
+            }
+          },
+          {
+            "host": "oracle",
+            "wave": 1,
+            "verdict": "running",
+            "job": {
+              "id": 40,
+              "order": "00000000000000a1",
+              "source": {
+                "kind": "git",
+                "rev": "1111111111111111111111111111111111111111",
+                "git_ref": "main"
+              },
+              "action": "switch",
+              "origin": {
+                "kind": "user",
+                "user": "r3dlust",
+                "host": "altar"
+              },
+              "state": {
+                "kind": "running",
+                "phase": "activating"
+              },
+              "ordered_at": 1800000006500,
+              "started_at": 1800000007500,
+              "finished_at": null,
+              "phase_started_at": null,
+              "toplevel": null,
+              "attempt": 1,
+              "phases": [],
+              "diff": null
+            }
+          },
+          {
+            "host": "laptop",
+            "wave": null,
+            "verdict": "pending",
+            "job": null
+          },
+          {
+            "host": "tower",
+            "wave": null,
+            "verdict": "catching_up",
+            "job": {
+              "id": 50,
+              "order": "000000000000f011",
+              "source": {
+                "kind": "git",
+                "rev": "1111111111111111111111111111111111111111",
+                "git_ref": "deployed"
+              },
+              "action": "switch",
+              "origin": {
+                "kind": "follow"
+              },
+              "state": {
+                "kind": "running",
+                "phase": "preparing"
+              },
+              "ordered_at": 1800000120000,
+              "started_at": 1800000121000,
+              "finished_at": null,
+              "phase_started_at": null,
+              "toplevel": null,
+              "attempt": 1,
+              "phases": [],
+              "diff": null
+            }
+          },
+          {
+            "host": "mini",
+            "wave": null,
+            "verdict": "caught_up",
+            "job": {
+              "id": 51,
+              "order": "000000000000f011",
+              "source": {
+                "kind": "git",
+                "rev": "1111111111111111111111111111111111111111",
+                "git_ref": "deployed"
+              },
+              "action": "switch",
+              "origin": {
+                "kind": "follow"
+              },
+              "state": {
+                "kind": "finished",
+                "outcome": {
+                  "kind": "succeeded"
+                }
+              },
+              "ordered_at": 1800000120000,
+              "started_at": 1800000121000,
+              "finished_at": 1800000180000,
+              "phase_started_at": null,
+              "toplevel": null,
+              "attempt": 1,
+              "phases": [],
+              "diff": null
+            }
+          }
+        ]
+      },
+      "commits": [
+        {
+          "rev": "1111111111111111111111111111111111111111",
+          "subject": "flake.lock: update",
+          "author": "r3dlust",
+          "committed_at": 1799999940000
+        },
+        {
+          "rev": "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1",
+          "subject": "lab: serve the photo library",
+          "author": "r3dlust",
+          "committed_at": 1799827200000
+        }
+      ],
+      "changes": [
+        {
+          "name": "firefox",
+          "before": [
+            "120.0"
+          ],
+          "after": [
+            "121.0"
+          ],
+          "size_delta": 1258291,
+          "hosts": [
+            "lab",
+            "altar"
+          ]
+        }
+      ]
+    },
+    "jobs": {
+      "jobs": [
+        {
+          "id": 61,
+          "order": "000000000000503d",
+          "source": {
+            "kind": "generation",
+            "number": 40
+          },
+          "action": "build",
+          "origin": {
+            "kind": "user",
+            "user": "r3dlust",
+            "host": "altar"
+          },
+          "state": {
+            "kind": "finished",
+            "outcome": {
+              "kind": "up_to_date"
+            }
+          },
+          "ordered_at": 1799827200000,
+          "started_at": 1799827201000,
+          "finished_at": 1799827260000,
+          "phase_started_at": null,
+          "toplevel": null,
+          "attempt": 1,
+          "phases": [],
+          "diff": null
+        },
+        {
+          "id": 60,
+          "order": "000000000000503c",
+          "source": {
+            "kind": "git",
+            "rev": "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1",
+            "git_ref": "main"
+          },
+          "action": "test",
+          "origin": {
+            "kind": "github",
+            "repository": "r3dlust/nix",
+            "workflow": "deploy",
+            "run_id": 19458201337,
+            "attempt": 1,
+            "url": "https://github.com/r3dlust/nix/actions/runs/19458201337"
+          },
+          "state": {
+            "kind": "finished",
+            "outcome": {
+              "kind": "superseded",
+              "by": 61
+            }
+          },
+          "ordered_at": 1799827200000,
+          "started_at": 1799827201000,
+          "finished_at": 1799827260000,
+          "phase_started_at": null,
+          "toplevel": null,
+          "attempt": 1,
+          "phases": [],
+          "diff": null
+        },
+        {
+          "id": 59,
+          "order": "000000000000503b",
+          "source": {
+            "kind": "git",
+            "rev": "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1",
+            "git_ref": "main"
+          },
+          "action": "switch",
+          "origin": {
+            "kind": "user",
+            "user": "r3dlust",
+            "host": "altar"
+          },
+          "state": {
+            "kind": "finished",
+            "outcome": {
+              "kind": "rolled_back",
+              "phase": "verifying",
+              "message": "sshd.service did not come back"
+            }
+          },
+          "ordered_at": 1799827200000,
+          "started_at": 1799827201000,
+          "finished_at": 1799827260000,
+          "phase_started_at": null,
+          "toplevel": null,
+          "attempt": 1,
+          "phases": [],
+          "diff": null
+        },
+        {
+          "id": 58,
+          "order": "000000000000503a",
+          "source": {
+            "kind": "git",
+            "rev": "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1",
+            "git_ref": "main"
+          },
+          "action": "switch",
+          "origin": {
+            "kind": "user",
+            "user": "r3dlust",
+            "host": "altar"
+          },
+          "state": {
+            "kind": "finished",
+            "outcome": {
+              "kind": "failed",
+              "phase": "evaluating",
+              "message": "attribute 'zfs' missing"
+            }
+          },
+          "ordered_at": 1799827200000,
+          "started_at": 1799827201000,
+          "finished_at": 1799827260000,
+          "phase_started_at": null,
+          "toplevel": null,
+          "attempt": 1,
+          "phases": [],
+          "diff": null
+        },
+        {
+          "id": 57,
+          "order": "0000000000005039",
+          "source": {
+            "kind": "git",
+            "rev": "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1",
+            "git_ref": "main"
+          },
+          "action": "switch",
+          "origin": {
+            "kind": "user",
+            "user": "r3dlust",
+            "host": "altar"
+          },
+          "state": {
+            "kind": "finished",
+            "outcome": {
+              "kind": "cancelled"
+            }
+          },
+          "ordered_at": 1799827200000,
+          "started_at": 1799827201000,
+          "finished_at": 1799827260000,
+          "phase_started_at": null,
+          "toplevel": null,
+          "attempt": 1,
+          "phases": [],
+          "diff": null
+        },
+        {
+          "id": 56,
+          "order": "0000000000005038",
+          "source": {
+            "kind": "git",
+            "rev": "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1",
+            "git_ref": "main"
+          },
+          "action": "switch",
+          "origin": {
+            "kind": "user",
+            "user": "r3dlust",
+            "host": "altar"
+          },
+          "state": {
+            "kind": "finished",
+            "outcome": {
+              "kind": "interrupted"
+            }
+          },
+          "ordered_at": 1799827200000,
+          "started_at": 1799827201000,
+          "finished_at": 1799827260000,
+          "phase_started_at": null,
+          "toplevel": null,
+          "attempt": 1,
+          "phases": [],
+          "diff": null
+        }
+      ],
+      "more": false
+    },
+    "generations": {
+      "generations": [
+        {
+          "number": 41,
+          "toplevel": "/nix/store/h0myp2wfggr0x8pfacciv8sfhxyb845d-nixos-system-lab-26.11",
+          "created_at": 1799827200000,
+          "current": true,
+          "booted": false,
+          "source": {
+            "kind": "git",
+            "rev": "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1",
+            "git_ref": "main"
+          }
+        }
+      ]
+    }
+  },
+  "control": {
+    "requests": [
+      {
+        "kind": "deploy",
+        "order": "00000000000000c4",
+        "hosts": [
+          "lab",
+          "altar"
+        ],
+        "source": {
+          "kind": "ref",
+          "git_ref": "main"
+        },
+        "action": "switch"
+      },
+      {
+        "kind": "deploy",
+        "order": "00000000000000c4",
+        "hosts": [
+          "lab"
+        ],
+        "source": {
+          "kind": "commit",
+          "rev": "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1",
+          "git_ref": "main"
+        },
+        "action": "test"
+      },
+      {
+        "kind": "deploy",
+        "order": "00000000000000c4",
+        "hosts": [
+          "lab"
+        ],
+        "source": {
+          "kind": "generation",
+          "number": 40
+        },
+        "action": "boot"
+      },
+      {
+        "kind": "deploy",
+        "order": "00000000000000c4",
+        "hosts": [
+          "lab"
+        ],
+        "source": {
+          "kind": "ref",
+          "git_ref": "main"
+        },
+        "action": "build"
+      },
+      {
+        "kind": "cancel",
+        "host": "lab",
+        "job": 65
+      },
+      {
+        "kind": "catch_up",
+        "host": "mini"
+      },
+      {
+        "kind": "reboot",
+        "host": "lab"
+      }
+    ],
+    "reply": {
+      "results": [
+        {
+          "host": "lab",
+          "outcome": {
+            "kind": "started",
+            "job": 65
+          }
+        },
+        {
+          "host": "lab",
+          "outcome": {
+            "kind": "queued",
+            "job": 66,
+            "behind": 65
+          }
+        },
+        {
+          "host": "lab",
+          "outcome": {
+            "kind": "withdrawn",
+            "job": 66
+          }
+        },
+        {
+          "host": "lab",
+          "outcome": {
+            "kind": "stopping",
+            "job": 65
+          }
+        },
+        {
+          "host": "lab",
+          "outcome": {
+            "kind": "too_late",
+            "job": 65
+          }
+        },
+        {
+          "host": "lab",
+          "outcome": {
+            "kind": "nothing"
+          }
+        },
+        {
+          "host": "lab",
+          "outcome": {
+            "kind": "looked_up",
+            "rev": "1111111111111111111111111111111111111111"
+          }
+        },
+        {
+          "host": "lab",
+          "outcome": {
+            "kind": "rebooting"
+          }
+        },
+        {
+          "host": "lab",
+          "outcome": {
+            "kind": "refused",
+            "detail": "the key may only read"
+          }
+        },
+        {
+          "host": "lab",
+          "outcome": {
+            "kind": "unreachable",
+            "detail": "asleep"
+          }
+        }
+      ]
+    }
+  },
   "auth": {
     "hello": {
       "signin": [
@@ -1023,7 +2724,8 @@
         "https://oracle.tail0000.ts.net:45730"
       ],
       "build": "0.6.0-4f2a9c1",
-      "schema": 1
+      "schema": 2,
+      "control": true
     },
     "signin": {
       "key": {

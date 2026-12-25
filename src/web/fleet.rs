@@ -11,7 +11,10 @@ use tokio::sync::{mpsc, oneshot, watch};
 use super::{
     derive,
     diffs::Diffs,
-    view::{DeploymentView, DiffSummary, LinkView, LiveProgress, MachineCard, MachineState},
+    view::{
+        CommitView, DeploymentView, DiffSummary, LinkView, LiveProgress, MachineCard, MachineState,
+        VitalsView,
+    },
 };
 use crate::{
     client::{self, Link},
@@ -40,6 +43,9 @@ pub struct FleetState {
     pub progress: BTreeMap<Hostname, Versioned<Option<LiveProgress>>>,
     /// by order; `None` once a deployment leaves the dashboard
     pub deployments: BTreeMap<String, Versioned<Option<DeploymentView>>>,
+    pub vitals: BTreeMap<Hostname, Versioned<VitalsView>>,
+    /// newest first
+    pub commits: Versioned<Vec<CommitView>>,
     /// removals this old are forgotten: a browser that saw no later seq may
     /// have missed one, so it starts over from a snapshot
     pub floor: u64,
@@ -67,6 +73,11 @@ impl FleetState {
                 .collect(),
             progress: BTreeMap::new(),
             deployments: BTreeMap::new(),
+            vitals: BTreeMap::new(),
+            commits: Versioned {
+                rev: 0,
+                value: Vec::new(),
+            },
             floor: 0,
         }
     }
@@ -111,6 +122,9 @@ pub enum Input {
     },
     /// a closure diff was read into the cache
     Diffed,
+    Vitals(VitalsView),
+    /// every commit known so far, newest first
+    Commits(Vec<CommitView>),
     /// answered once everything sent before is published
     Settled(oneshot::Sender<()>),
 }
@@ -180,6 +194,24 @@ impl Aggregator {
                 }
             }
             Input::Diffed => self.deployments(),
+            Input::Vitals(vitals) => {
+                if self.card(&vitals.host).is_some() {
+                    let rev = self.state.bump();
+                    let host = vitals.host.clone();
+                    self.state
+                        .vitals
+                        .insert(host, Versioned { rev, value: vitals });
+                }
+            }
+            Input::Commits(commits) => {
+                if self.state.commits.value != commits {
+                    let rev = self.state.bump();
+                    self.state.commits = Versioned {
+                        rev,
+                        value: commits,
+                    };
+                }
+            }
             Input::Settled(reply) => {
                 let _ = reply.send(());
             }
@@ -269,11 +301,13 @@ impl Aggregator {
             .into_iter()
             .map(|mut deployment| {
                 for row in &mut deployment.rows {
-                    row.diff = row
-                        .job
-                        .and_then(|job| self.diffs.cached(&row.host, job))
-                        .flatten()
-                        .map(|diff| DiffSummary::from(&*diff));
+                    if let Some(job) = &mut row.job {
+                        job.diff = self
+                            .diffs
+                            .cached(&row.host, job.id)
+                            .flatten()
+                            .map(|diff| DiffSummary::from(&*diff));
+                    }
                 }
                 (deployment.order.clone(), deployment)
             })

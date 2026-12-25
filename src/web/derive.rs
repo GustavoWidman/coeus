@@ -60,6 +60,11 @@ pub fn state(view: &MachineView, seen_at: Timestamp) -> MachineState {
         running: view.running.as_ref().map(JobCard::from),
         next: view.next.as_ref().map(JobCard::from),
         recent: view.recent.iter().map(JobCard::from).collect(),
+        last_deploy: view
+            .recent
+            .iter()
+            .find(|job| job.action.deploys())
+            .map(JobCard::from),
     }
 }
 
@@ -141,8 +146,7 @@ fn deployment(jobs: &[Ordered], cards: &[MachineCard]) -> DeploymentView {
                 host: ordered.card.host.clone(),
                 wave: Some(wave as u32),
                 verdict: verdict(&ordered.job.state),
-                job: Some(ordered.job.id),
-                diff: None,
+                job: Some(ordered.job.clone()),
             })
         })
         .collect();
@@ -157,7 +161,7 @@ fn deployment(jobs: &[Ordered], cards: &[MachineCard]) -> DeploymentView {
         source: first.source.clone(),
         origin: first.origin.clone(),
         action: first.action,
-        subject: None,
+        commits: Vec::new(),
         ordered_at: first.ordered_at,
         settled_at: settled(jobs),
         waves: waves
@@ -180,10 +184,14 @@ fn verdict(state: &JobStateView) -> Verdict {
     match state {
         JobStateView::Queued => Verdict::Waiting,
         JobStateView::Running { .. } => Verdict::Running,
-        JobStateView::Finished {
-            outcome: OutcomeView::Succeeded | OutcomeView::UpToDate | OutcomeView::Superseded { .. },
-        } => Verdict::Done,
-        JobStateView::Finished { .. } => Verdict::Failed,
+        JobStateView::Finished { outcome } => match outcome {
+            OutcomeView::Succeeded | OutcomeView::UpToDate => Verdict::Done,
+            OutcomeView::Superseded { .. } => Verdict::Superseded,
+            OutcomeView::Failed { .. } => Verdict::Failed,
+            OutcomeView::RolledBack { .. } => Verdict::RolledBack,
+            OutcomeView::Cancelled => Verdict::Cancelled,
+            OutcomeView::Interrupted => Verdict::Interrupted,
+        },
     }
 }
 
@@ -264,15 +272,14 @@ fn follower(card: &MachineCard, state: &MachineState, rev: &str) -> DeploymentRo
             true => Verdict::CaughtUp,
             false => Verdict::Pending,
         },
-        Some(JobStateView::Finished { .. }) => Verdict::Failed,
+        Some(state @ JobStateView::Finished { .. }) => verdict(state),
     };
 
     DeploymentRow {
         host: card.host.clone(),
         wave: None,
         verdict,
-        job: catch_up.map(|job| job.id),
-        diff: None,
+        job: catch_up.cloned(),
     }
 }
 
@@ -296,7 +303,8 @@ impl From<&JobSummary> for JobCard {
             phase_started_at: None,
             toplevel: job.toplevel.as_ref().map(|path| path.as_str().to_owned()),
             attempt: job.attempt,
-            changes: None,
+            phases: Vec::new(),
+            diff: None,
         }
     }
 }
@@ -305,7 +313,6 @@ impl From<&JobView> for JobCard {
     fn from(view: &JobView) -> Self {
         Self {
             phase_started_at: view.phase_started_at,
-            changes: view.changes,
             ..Self::from(&view.summary)
         }
     }
@@ -360,6 +367,7 @@ impl From<&Follow> for FollowView {
                 committed_at: pinned.committed_at,
             }),
             paused: follow.paused,
+            behind: None,
         }
     }
 }

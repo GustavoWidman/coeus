@@ -12,7 +12,7 @@ use super::{
 use crate::{
     client::Link,
     common::model::{JobView, MachineView, Tally},
-    web::{site::Access, stream::PROGRESS},
+    web::{site::Access, stream::PROGRESS, view::SCHEMA},
 };
 
 const QUIET: Duration = Duration::from_secs(1);
@@ -61,7 +61,7 @@ async fn a_browser_reads_a_snapshot_then_each_change_in_seq_order() {
     let snapshot = events.next().await.unwrap();
     assert_eq!(snapshot.event, "snapshot");
     assert_eq!(snapshot.data["kind"], "snapshot");
-    assert_eq!(snapshot.data["schema"], 1);
+    assert_eq!(snapshot.data["schema"], SCHEMA);
     assert_eq!(snapshot.data["served_by"], "lab");
     assert_eq!(snapshot.data["viewer"]["login"], "r3dlust@github");
     let machines = snapshot.data["machines"].as_array().unwrap();

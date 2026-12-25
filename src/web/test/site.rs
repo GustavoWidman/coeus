@@ -148,7 +148,7 @@ async fn hello_answers_before_signing_in_and_tells_nothing_of_the_fleet() {
     let hello: serde_json::Value = serde_json::from_str(&body(response).await).unwrap();
     assert_eq!(
         hello,
-        serde_json::json!({ "signin": [SIGNIN], "build": "", "schema": SCHEMA })
+        serde_json::json!({ "signin": [SIGNIN], "build": "", "schema": SCHEMA, "control": false })
     );
 }
 

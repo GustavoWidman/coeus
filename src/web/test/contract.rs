@@ -288,13 +288,275 @@ fn diff() -> ClosureDiff {
     }
 }
 
+fn commits() -> Vec<CommitView> {
+    let commit = |rev: &str, subject: &str, ago| CommitView {
+        rev: rev.into(),
+        subject: subject.into(),
+        author: "r3dlust".into(),
+        committed_at: Timestamp(ORDERED.0 - ago),
+    };
+    vec![
+        commit(RELEASE, "flake.lock: update", 60_000),
+        commit(SHA, "lab: serve the photo library", 2 * DAY),
+    ]
+}
+
+fn vitals() -> VitalsView {
+    VitalsView {
+        host: host("lab"),
+        at: NOW,
+        cpu: 0.8125,
+        cores: 16,
+        memory_used: 21_474_836_480,
+        memory_total: 67_108_864_000,
+        disk_used: 412_316_860_416,
+        disk_total: 1_000_204_886_016,
+        booted_at: Timestamp(ORDERED.0 - 12 * DAY),
+    }
+}
+
+/// a job whose first broken build stopped the ones that needed it
+fn report() -> JobReport {
+    let at = |offset| Timestamp(ORDERED.0 + offset);
+    let build = |name: &str, state, started, ended: Option<i64>, line| BuildSpan {
+        name: name.into(),
+        state,
+        started_at: at(started),
+        ended_at: ended.map(at),
+        line,
+    };
+    let title = "zfs-kernel-2.3.4 failed to build";
+    let failed = release(
+        64,
+        0xa3,
+        0,
+        JobState::Finished(Outcome::Failed(Failure::new(Phase::Building, title))),
+    );
+    let mut job = JobCard::from(&failed);
+    job.phases = vec![
+        PhaseSpan {
+            phase: PhaseView::Fetching,
+            started_at: at(1_200),
+            ended_at: Some(at(30_000)),
+        },
+        PhaseSpan {
+            phase: PhaseView::Building,
+            started_at: at(30_000),
+            ended_at: Some(at(200_000)),
+        },
+    ];
+    JobReport {
+        job,
+        builds: vec![
+            build("hello-2.12.3", BuildStateView::Built, 30_000, Some(94_000), 5),
+            build("zfs-kernel-2.3.4", BuildStateView::Failed, 30_000, Some(199_000), 6),
+            build("firefox-121.0", BuildStateView::Stopped, 94_000, Some(200_000), 11),
+            build("linux-6.12.4", BuildStateView::Running, 94_000, None, 12),
+        ],
+        downloads: DownloadsView {
+            paths: 118,
+            bytes: 421_527_552,
+        },
+        cause: Some(CauseView {
+            phase: PhaseView::Building,
+            title: title.into(),
+            why: Some("fatal error: linux/blkdev.h: No such file or directory".into()),
+            package: Some("zfs-kernel-2.3.4".into()),
+            exit_code: Some(2),
+            excerpt: vec![
+                "module/os/linux/zfs/abd_os.c:46:10: fatal error: linux/blkdev.h: No such file or directory".into(),
+                "make: *** [Makefile:871: all] Error 2".into(),
+            ],
+            line: Some(231),
+            blocked: vec!["linux-6.12.4-modules".into(), "nixos-system-lab-26.11".into()],
+        }),
+        phase_lines: vec![1, 4],
+        lines: 240,
+    }
+}
+
+fn log_lines() -> Vec<LogLine> {
+    let mut lines = log();
+    let line = |kind, text: &str, from: Option<&str>| LogLine {
+        at: ORDERED,
+        kind,
+        text: text.into(),
+        from: from.map(Into::into),
+        detail: false,
+    };
+    lines.push(line(
+        LineKind::Warning,
+        "warning: unused variable `arc`",
+        Some("zfs-kernel-2.3.4"),
+    ));
+    lines.push(line(
+        LineKind::Failed,
+        "failed while building: zfs-kernel-2.3.4 failed to build",
+        None,
+    ));
+    lines
+}
+
+/// what a machine keeps of its past, and what the fleet's orders changed
+fn past(cards: &[MachineCard], deployments: &[DeploymentView]) -> Past {
+    let change = &DiffView::from(&diff()).changes[0];
+    let jobs = &cards[0].state.as_ref().unwrap().recent;
+    Past {
+        deployments: DeploymentPage {
+            deployments: deployments.to_vec(),
+            commits: commits(),
+            more: true,
+        },
+        deployment: DeploymentDetail {
+            deployment: deployments[0].clone(),
+            commits: commits(),
+            changes: vec![FleetChangeView {
+                change: change.clone(),
+                hosts: vec![host("lab"), host("altar")],
+            }],
+        },
+        jobs: JobPage {
+            jobs: jobs.clone(),
+            more: false,
+        },
+        generations: GenerationsView {
+            generations: vec![GenerationView {
+                number: 41,
+                toplevel: TOPLEVEL.into(),
+                created_at: Timestamp(ORDERED.0 - 2 * DAY),
+                current: true,
+                booted: false,
+                source: Some(SourceView::Git {
+                    rev: SHA.into(),
+                    git_ref: Some("main".into()),
+                }),
+            }],
+        },
+    }
+}
+
+#[derive(serde::Serialize)]
+struct Past {
+    deployments: DeploymentPage,
+    deployment: DeploymentDetail,
+    jobs: JobPage,
+    generations: GenerationsView,
+}
+
+#[derive(serde::Serialize)]
+struct Control {
+    requests: Vec<ControlRequest>,
+    reply: ControlReply,
+}
+
+fn control() -> Control {
+    let deploy = |hosts: &[&str], source, action| ControlRequest::Deploy {
+        order: "00000000000000c4".into(),
+        hosts: hosts.iter().map(|name| host(name)).collect(),
+        source,
+        action,
+    };
+    let results = [
+        ControlOutcome::Started { job: 65 },
+        ControlOutcome::Queued {
+            job: 66,
+            behind: 65,
+        },
+        ControlOutcome::Withdrawn { job: 66 },
+        ControlOutcome::Stopping { job: 65 },
+        ControlOutcome::TooLate { job: 65 },
+        ControlOutcome::Nothing,
+        ControlOutcome::LookedUp {
+            rev: RELEASE.into(),
+        },
+        ControlOutcome::Rebooting,
+        ControlOutcome::Refused {
+            detail: "the key may only read".into(),
+        },
+        ControlOutcome::Unreachable {
+            detail: "asleep".into(),
+        },
+    ];
+    Control {
+        requests: vec![
+            deploy(
+                &["lab", "altar"],
+                ControlSource::Ref {
+                    git_ref: "main".into(),
+                },
+                ControlAction::Switch,
+            ),
+            deploy(
+                &["lab"],
+                ControlSource::Commit {
+                    rev: SHA.into(),
+                    git_ref: Some("main".into()),
+                },
+                ControlAction::Test,
+            ),
+            deploy(
+                &["lab"],
+                ControlSource::Generation { number: 40 },
+                ControlAction::Boot,
+            ),
+            deploy(
+                &["lab"],
+                ControlSource::Ref {
+                    git_ref: "main".into(),
+                },
+                ControlAction::Build,
+            ),
+            ControlRequest::Cancel {
+                host: host("lab"),
+                job: 65,
+            },
+            ControlRequest::CatchUp { host: host("mini") },
+            ControlRequest::Reboot { host: host("lab") },
+        ],
+        reply: ControlReply {
+            results: results
+                .into_iter()
+                .map(|outcome| ControlResult {
+                    host: host("lab"),
+                    outcome,
+                })
+                .collect(),
+        },
+    }
+}
+
+/// one order whose machines ended every way an order can end
+fn endings(deployment: &DeploymentView) -> DeploymentView {
+    let verdicts = [
+        Verdict::Waiting,
+        Verdict::Done,
+        Verdict::Superseded,
+        Verdict::Failed,
+        Verdict::RolledBack,
+        Verdict::Cancelled,
+        Verdict::Interrupted,
+    ];
+    DeploymentView {
+        rows: verdicts
+            .into_iter()
+            .map(|verdict| DeploymentRow {
+                host: host("lab"),
+                wave: Some(0),
+                verdict,
+                job: None,
+            })
+            .collect(),
+        ..deployment.clone()
+    }
+}
+
 /// one example of every message, as the server serializes it
 fn contract() -> String {
     let (cards, progress) = fleet();
-    let running = cards[0].state.as_ref().unwrap().running.clone().unwrap();
     let mut deployments = derive::deployments(&cards, NOW);
     // altar finished, so its closure diff was read
-    deployments[0].rows[2].diff = Some(DiffSummary::from(&diff()));
+    deployments[0].rows[2].job.as_mut().unwrap().diff = Some(DiffSummary::from(&diff()));
+    deployments[0].commits = vec![RELEASE.into()];
 
     let fleet = vec![
         FleetEvent::Snapshot(Snapshot {
@@ -308,7 +570,9 @@ fn contract() -> String {
             },
             machines: cards.clone(),
             progress: vec![progress.clone()],
+            vitals: vec![vitals()],
             deployments: deployments.clone(),
+            commits: commits(),
         }),
         FleetEvent::Machine {
             machine: Box::new(MachineCard {
@@ -324,8 +588,13 @@ fn contract() -> String {
         },
         FleetEvent::Progress { progress },
         FleetEvent::ProgressCleared { host: host("lab") },
+        FleetEvent::Vitals { vitals: vitals() },
+        FleetEvent::Commits { commits: commits() },
         FleetEvent::Deployment {
             deployment: deployments[0].clone(),
+        },
+        FleetEvent::Deployment {
+            deployment: endings(&deployments[0]),
         },
         FleetEvent::DeploymentRemoved {
             order: "0000000000005038".into(),
@@ -333,16 +602,14 @@ fn contract() -> String {
         FleetEvent::Expired,
     ];
     let log = vec![
-        LogEvent::Started {
-            job: Box::new(running),
-        },
         LogEvent::Lines {
-            lines: log(),
-            end: 18_342,
+            lines: log_lines(),
+            next: 240,
         },
-        LogEvent::Ended {
-            outcome: OutcomeView::Succeeded,
+        LogEvent::Report {
+            report: Box::new(report()),
         },
+        LogEvent::Ended,
         LogEvent::Expired,
     ];
 
@@ -362,6 +629,7 @@ fn contract() -> String {
             ],
             build: "0.6.0-4f2a9c1".into(),
             schema: SCHEMA,
+            control: true,
         },
         signin: signin::request(&browser, "https://coeus.example.com", NOW),
         signed_in: SignedIn {
@@ -379,12 +647,22 @@ fn contract() -> String {
         fleet: Vec<FleetEvent>,
         log: Vec<LogEvent>,
         diff: DiffView,
+        page: LogPage,
+        past: Past,
+        control: Control,
         auth: Auth,
     }
     let contract = Contract {
         fleet,
         log,
         diff: DiffView::from(&diff()),
+        page: LogPage {
+            lines: log_lines(),
+            next: 240,
+            live: false,
+        },
+        past: past(&cards, &deployments),
+        control: control(),
         auth,
     };
     serde_json::to_string_pretty(&contract).unwrap() + "\n"

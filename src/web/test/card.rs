@@ -71,7 +71,8 @@ fn card(id: u64, order: &str, state: JobStateView, finished: bool) -> JobCard {
         phase_started_at: None,
         toplevel: None,
         attempt: 1,
-        changes: None,
+        phases: vec![],
+        diff: None,
     }
 }
 
@@ -121,7 +122,6 @@ fn a_machine_keeps_its_jobs_where_its_daemon_put_them() {
     );
     running.toplevel = Some(TOPLEVEL.into());
     running.phase_started_at = Some(Timestamp(ORDERED.0 + 90_000));
-    running.changes = Some(14);
     let mut github = card(
         60,
         "0000000000000008",
@@ -137,6 +137,18 @@ fn a_machine_keeps_its_jobs_where_its_daemon_put_them() {
         attempt: 2,
         url: "https://github.com/r3dlust/nix/actions/runs/7".into(),
     };
+
+    let failed = card(
+        61,
+        "0000000000000008",
+        JobStateView::Finished {
+            outcome: OutcomeView::Failed {
+                phase: PhaseView::Building,
+                message: "builder for 'zfs.drv' failed".into(),
+            },
+        },
+        true,
+    );
 
     assert_eq!(
         derive::state(&machine, SEEN),
@@ -161,23 +173,12 @@ fn a_machine_keeps_its_jobs_where_its_daemon_put_them() {
                     committed_at: Timestamp(ORDERED.0 - 5_000),
                 }),
                 paused: true,
+                behind: None,
             }),
             running: Some(running),
             next: Some(card(63, "0000000000000009", JobStateView::Queued, false)),
-            recent: vec![
-                card(
-                    61,
-                    "0000000000000008",
-                    JobStateView::Finished {
-                        outcome: OutcomeView::Failed {
-                            phase: PhaseView::Building,
-                            message: "builder for 'zfs.drv' failed".into(),
-                        },
-                    },
-                    true,
-                ),
-                github,
-            ],
+            recent: vec![failed.clone(), github],
+            last_deploy: Some(failed),
         }
     );
 }

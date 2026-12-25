@@ -224,6 +224,16 @@ impl Delivery {
                 changes.push((deployment.rev, event));
             }
         }
+        for vitals in state.vitals.values() {
+            if vitals.rev > self.sent {
+                let vitals_now = vitals.value.clone();
+                changes.push((vitals.rev, FleetEvent::Vitals { vitals: vitals_now }));
+            }
+        }
+        if state.commits.rev > self.sent {
+            let commits = state.commits.value.clone();
+            changes.push((state.commits.rev, FleetEvent::Commits { commits }));
+        }
         changes.sort_unstable_by_key(|(rev, _)| *rev);
 
         if released {
@@ -280,7 +290,13 @@ fn snapshot(state: &FleetState, masthead: &Masthead) -> Snapshot {
             .values()
             .filter_map(|progress| progress.value.clone())
             .collect(),
+        vitals: state
+            .vitals
+            .values()
+            .map(|vitals| vitals.value.clone())
+            .collect(),
         deployments,
+        commits: state.commits.value.clone(),
     }
 }
 
@@ -330,6 +346,8 @@ impl Kind for FleetEvent {
             Self::ProgressCleared { .. } => "progress_cleared",
             Self::Deployment { .. } => "deployment",
             Self::DeploymentRemoved { .. } => "deployment_removed",
+            Self::Vitals { .. } => "vitals",
+            Self::Commits { .. } => "commits",
             Self::Expired => "expired",
         }
     }

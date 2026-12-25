@@ -7,18 +7,29 @@ use std::collections::HashMap;
 
 use super::view::{LineKind, LogLine};
 use crate::{
-    common::model::{AttachFrame, JobEvent, Stamped},
+    common::model::{AttachFrame, JobEvent, Stamped, Timestamp},
     nix::{Activity, ActivityId, Event, Level, Line, strip_ansi},
     ui::{diff, format},
 };
 
 /// reads one job log from start to end, or from wherever a reader resumed
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Transcript {
+    /// when the last event before the current line was recorded
+    at: Timestamp,
     /// the derivation each running build activity builds, to name the
     /// builder of an output line. empty after resuming mid-build, so those
     /// lines go unnamed.
     builders: HashMap<ActivityId, String>,
+}
+
+impl Default for Transcript {
+    fn default() -> Self {
+        Self {
+            at: Timestamp(0),
+            builders: HashMap::new(),
+        }
+    }
 }
 
 impl Transcript {
@@ -26,10 +37,17 @@ impl Transcript {
         let mut lines = Vec::new();
         for frame in frames {
             match frame {
-                AttachFrame::Event(stamped) => lines.extend(event(stamped)),
+                AttachFrame::Event(stamped) => {
+                    self.at = stamped.at;
+                    lines.extend(event(stamped));
+                }
                 AttachFrame::Nix(bytes) => {
+                    let from = lines.len();
                     for raw in String::from_utf8_lossy(bytes).lines() {
                         self.nix(raw, &mut lines);
+                    }
+                    for line in &mut lines[from..] {
+                        line.at = self.at;
                     }
                 }
             }
@@ -95,10 +113,11 @@ fn push(lines: &mut Vec<LogLine>, kind: LineKind, text: &str, prefix: Option<Str
     let text = text.trim_end();
     if !text.trim().is_empty() {
         lines.push(LogLine {
-            at: None,
+            at: Timestamp(0),
             kind,
             text: text.to_owned(),
-            prefix,
+            from: prefix,
+            detail: false,
         });
     }
 }
@@ -114,33 +133,34 @@ fn event(stamped: &Stamped<JobEvent>) -> Option<LogLine> {
                 attempt => format!(", attempt {attempt}"),
             };
             (
-                LineKind::Coeus,
+                LineKind::Note,
                 format!("runner started (coeus {version}{attempt})"),
             )
         }
         JobEvent::Phase(phase) => (LineKind::Phase, phase.as_str().to_owned()),
         JobEvent::Evaluated { toplevel, .. } => {
-            (LineKind::Coeus, format!("system {}", toplevel.name()))
+            (LineKind::Note, format!("system {}", toplevel.name()))
         }
         JobEvent::Progress(_) => return None,
         JobEvent::Diff(changes) if changes.is_empty() => {
-            (LineKind::Coeus, "no package changes".to_owned())
+            (LineKind::Note, "no package changes".to_owned())
         }
         JobEvent::Diff(changes) => (
-            LineKind::Coeus,
+            LineKind::Note,
             strip_ansi(&diff::totals(changes)).into_owned(),
         ),
         JobEvent::Note(note) => (LineKind::Note, note.clone()),
         JobEvent::Finished(outcome) => match outcome.is_success() {
             true => (LineKind::Done, outcome.to_string()),
-            false => (LineKind::Error, outcome.to_string()),
+            false => (LineKind::Failed, outcome.to_string()),
         },
     };
 
     Some(LogLine {
-        at: Some(stamped.at),
+        at: stamped.at,
         kind,
         text,
-        prefix: None,
+        from: None,
+        detail: false,
     })
 }

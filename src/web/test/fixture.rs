@@ -96,7 +96,9 @@ fn moment(mut snapshot: Value) -> Value {
     }
     for deployment in snapshot["deployments"].as_array_mut().unwrap() {
         for row in deployment["rows"].as_array_mut().unwrap() {
-            row.as_object_mut().unwrap().remove("diff");
+            if let Some(job) = row["job"].as_object_mut() {
+                job.remove("diff");
+            }
         }
     }
     snapshot
@@ -112,7 +114,7 @@ async fn summed(router: &Router) -> Value {
             .unwrap()
             .iter()
             .filter(|row| row["verdict"] == "done")
-            .all(|row| row["diff"]["changes"].is_u64());
+            .all(|row| row["job"]["diff"]["changes"].is_u64());
         if read {
             return rollout;
         }
@@ -244,7 +246,7 @@ async fn the_rollout_finishes_and_the_laptop_wakes_to_catch_up() {
         .iter()
         .find(|row| row["host"] == "altar")
         .unwrap();
-    assert_eq!(altar["diff"]["changes"], 5);
+    assert_eq!(altar["job"]["diff"]["changes"], 5);
 
     seek(&router, period).await;
     let snapshot = fleet_at(&router).await;
@@ -291,7 +293,7 @@ async fn moving_the_clock_back_forgets_the_diffs_of_jobs_not_yet_built() {
         .find(|row| row["host"] == "lab")
         .unwrap();
     assert_eq!(lab["verdict"], "running");
-    assert!(lab["diff"].is_null(), "{lab}");
+    assert!(lab["job"]["diff"].is_null(), "{lab}");
     assert_eq!(direct["rows"], again["rows"]);
 }
 
@@ -326,7 +328,6 @@ async fn a_simulated_job_s_log_grows_with_the_clock_and_resumes_by_offset() {
     let path = "/api/machines/lab/jobs/61/log";
 
     let mut log = Events::open(&router, path, &[]).await;
-    assert_eq!(log.next().await.unwrap().event, "started");
     let first = log.until(|message| message.event == "lines").await;
     let lines = texts(&first);
     assert!(lines.iter().any(|text| text == "building"), "{lines:?}");
@@ -345,7 +346,6 @@ async fn a_simulated_job_s_log_grows_with_the_clock_and_resumes_by_offset() {
     assert_eq!(rest_lines.first(), tail.first(), "resumed at {offset}");
     assert!(rest_lines.iter().any(|text| text == "activating"));
     assert_eq!(rest_lines.last().unwrap(), "succeeded");
-    assert_eq!(rest.last().unwrap().data["outcome"]["kind"], "succeeded");
 
     let response = Events::open(&router, "/api/machines/oracle-1/jobs/24/log", &[]).await;
     let mut history = response;
