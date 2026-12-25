@@ -4,8 +4,17 @@
 //! and links, and serves job logs as frames, so everything past it is the
 //! code the real fleet runs through.
 
+mod flake;
 mod log;
+mod nix;
+mod packages;
+mod past;
+mod rng;
+mod runner;
 mod story;
+#[cfg(test)]
+mod test;
+mod vitals;
 mod world;
 
 use std::{
@@ -24,7 +33,10 @@ use eyre::{Result, eyre};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
 
-use self::world::{HOSTS, STEP, World};
+use self::{
+    story::MACHINES,
+    world::{Found, STEP, World},
+};
 use super::{
     fleet::Input,
     jobs::Jobs,
@@ -38,7 +50,9 @@ use super::{
 };
 use crate::{
     client::{AttachmentEvent, FleetEvent, Link, Offline, Unreach},
-    common::model::{Generation, Hostname, JobState, JobSummary, MachineView, Timestamp},
+    common::model::{
+        AttachFrame, Generation, Hostname, JobState, JobSummary, MachineView, Timestamp,
+    },
     config::Key,
 };
 
@@ -82,6 +96,10 @@ struct Clock {
     speed: f64,
     /// what each machine last told the aggregator
     told: Vec<Option<(bool, MachineView)>>,
+    /// when each machine's vitals it last told were read
+    measured: Vec<Option<Timestamp>>,
+    /// whether the aggregator knows any of it yet
+    met: bool,
 }
 
 /// where the timeline is
@@ -117,7 +135,9 @@ impl Fixture {
                 period,
                 at: 0.0,
                 speed,
-                told: vec![None; HOSTS.len()],
+                told: vec![None; MACHINES.len()],
+                measured: vec![None; MACHINES.len()],
+                met: false,
             }),
             moving: tokio::sync::Mutex::new(()),
             moved: watch::Sender::new(()),
@@ -127,7 +147,10 @@ impl Fixture {
     }
 
     pub fn hosts(&self) -> Vec<Hostname> {
-        HOSTS.iter().map(|host| host.parse().unwrap()).collect()
+        let machines = MACHINES.iter();
+        machines
+            .map(|machine| machine.name.parse().unwrap())
+            .collect()
     }
 
     /// what the simulated fleet's `/api/push` answers
@@ -311,9 +334,9 @@ impl Fixture {
 
 /// `host`'s place in the inventory
 fn place(host: &Hostname) -> Result<usize> {
-    HOSTS
+    MACHINES
         .iter()
-        .position(|name| *name == host.as_str())
+        .position(|machine| machine.name == host.as_str())
         .ok_or_else(|| eyre!("{host} is not in the fixture"))
 }
 
@@ -337,17 +360,27 @@ impl Clock {
     }
 
     /// what the machines say that they did not say before, or everything
-    /// again after the world started over
+    /// when they first speak and after the world started over: a machine's
+    /// past, and the flake's, are known even while the machine sleeps
     fn tell(&mut self, rewound: bool) -> Vec<Input> {
+        let rewound = !std::mem::replace(&mut self.met, true) || rewound;
         let now = self.world.now;
         let mut inputs = Vec::new();
         let hosts: Vec<Hostname> = self.world.hosts().cloned().collect();
         if rewound {
             self.told.fill(None);
+            self.measured.fill(None);
             let histories = (0..hosts.len()).map(|at| self.world.history(at, usize::MAX));
             inputs.push(Input::Rewound(
                 hosts.iter().cloned().zip(histories).collect(),
             ));
+            inputs.push(Input::Commits(self.world.commits()));
+        }
+        for (measured, at) in self.measured.iter_mut().zip(0..) {
+            let vitals = self.world.vitals(at);
+            if measured.replace(vitals.at) != Some(vitals.at) {
+                inputs.push(Input::Vitals(vitals.clone()));
+            }
         }
         for (at, host) in hosts.into_iter().enumerate() {
             let (reachable, seen) = self.world.reachable(at);
@@ -428,13 +461,17 @@ impl Feed {
     /// what the log holds past the offset, if anything
     fn read(&mut self) -> Result<Option<AttachmentEvent>> {
         let clock = self.fixture.clock.lock().unwrap();
-        let (summary, log) = clock
+        let Found {
+            summary,
+            log,
+            behind,
+        } = clock
             .world
             .job(self.host, self.job)
             .ok_or_else(|| eyre!("job {} is gone: the timeline moved back", self.job))?;
         if !self.started {
             self.started = true;
-            return Ok(Some(AttachmentEvent::Started(summary.clone())));
+            return Ok(Some(AttachmentEvent::Started(summary)));
         }
         if self.ended {
             return Ok(None);
@@ -449,7 +486,12 @@ impl Feed {
         }
         if self.offset < frames.len() {
             let end = frames.len().min(self.offset + Self::BATCH);
-            let batch = frames[self.offset..end].to_vec();
+            let mut batch = frames[self.offset..end].to_vec();
+            for frame in &mut batch {
+                if let AttachFrame::Event(stamped) = frame {
+                    stamped.at.0 += behind;
+                }
+            }
             self.offset = end;
             return Ok(Some(AttachmentEvent::Frames {
                 frames: batch,
