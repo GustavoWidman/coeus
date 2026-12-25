@@ -53,6 +53,12 @@
 		return out;
 	});
 
+	/** most lines are one row set alike, which takes a single node */
+	const plain = (i: number) => {
+		const { text, dim } = listing.text(i);
+		return text.length <= listing.cols && !dim.length && !view.show.query ? text : null;
+	};
+
 	const height = $derived((void view.version, listing.height));
 	const count = $derived((void view.version, listing.shown.length));
 
@@ -108,26 +114,27 @@
 					{#if folded}<span>{plural(p.lines, 'line')}</span>{/if}
 				</button>
 			{:else}
+				{@const text = plain(i)}
 				<div
 					class="line {line.kind}"
 					class:picked={view.picked === i}
 					class:named={!!from}
 					style:top="{top}px"
 					data-line={i}
+					data-n={i + 1}
+					data-at={time}
 					onclick={() => pick(i)}
 				>
-					<span class="n desk">{i + 1}</span>
-					<span class="t">{time}</span>
 					{#if from}<span class="from">{from}</span>{/if}
 					<span class="text">
-						{#each rows(listing.text(i), listing.cols, view.show.query) as row, k (k)}{#if k}<br
-								/><s></s>{/if}{#each row as piece, j (j)}{#if piece.hit}<mark
-										class:at={listing.hits[view.hit] === i}
-									>
-										{piece.text}
-									</mark>{:else if piece.dim}<i>
-										{piece.text}
-									</i>{:else}{piece.text}{/if}{/each}{/each}
+						{#if text !== null}{text}{:else}{#each rows(listing.text(i), listing.cols, view.show.query) as row, k (k)}{#if k}<br
+									/><s></s>{/if}{#each row as piece, j (j)}{#if piece.hit}<mark
+											class:at={listing.hits[view.hit] === i}
+										>
+											{piece.text}
+										</mark>{:else if piece.dim}<i>
+											{piece.text}
+										</i>{:else}{piece.text}{/if}{/each}{/each}{/if}
 					</span>
 				</div>
 			{/if}
@@ -150,6 +157,7 @@
 <style>
 	.log {
 		position: relative;
+		contain: layout;
 		font: 400 13px/20px var(--m);
 		font-variant-ligatures: none;
 		letter-spacing: 0;
@@ -207,22 +215,25 @@
 		color: var(--ink2);
 	}
 
-	.n,
-	.t,
+	/* its number and its time */
+	.line::before,
+	.line::after,
 	.from {
 		position: absolute;
 		top: 0;
 		color: var(--mute);
 	}
 
-	.n {
+	.line::before {
+		content: attr(data-n);
 		left: 0;
 		width: 44px;
 		text-align: right;
 		opacity: 0.7;
 	}
 
-	.t {
+	.line::after {
+		content: attr(data-at);
 		left: 52px;
 		width: 40px;
 		text-align: right;
@@ -247,8 +258,6 @@
 		width: 2ch;
 	}
 
-	.n,
-	.t,
 	.from {
 		user-select: none;
 		-webkit-user-select: none;
@@ -346,7 +355,11 @@
 			font-size: 15px;
 		}
 
-		.t {
+		.line::before {
+			content: none;
+		}
+
+		.line::after {
 			left: 0;
 			width: 36px;
 		}
@@ -362,7 +375,7 @@
 			padding-top: 24px;
 		}
 
-		.named .t {
+		.named::after {
 			top: 24px;
 		}
 

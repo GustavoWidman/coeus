@@ -81,15 +81,9 @@
 		width.phone ? { top: 52, bottom: 116 } : { top: clocks + tools, bottom: 0 }
 	);
 	const at = $derived(view.reached ? view.at : null);
-	const seek = (t: number) => view.to(view.when(t));
 
-	// an address that names a line opens the log there, once the line is
-	let sought = line === undefined || nav.returned;
-	$effect(() => {
-		if (sought || data.count <= line!) return;
-		sought = true;
-		requestAnimationFrame(() => view.pick(line!, true));
-	});
+	// an address that names a line opens the log there
+	if (line !== undefined && !nav.returned) view.pick(line, true);
 
 	let searching = $state(false);
 	let search = $state<Search>();
@@ -216,7 +210,7 @@
 						<div class="grid">
 							<span class="sub">time</span>
 							<div bind:clientWidth={wide}>
-								<Scrub {axis} {at} {seek}>
+								<Scrub {axis} {at} seek={(t) => view.seek(t)}>
 									<Ruler {axis} width={wide} now={at ?? (live ? now.ms : null)} />
 									<Bar {axis} segments={bars} width={wide} />
 									{#if at !== null}

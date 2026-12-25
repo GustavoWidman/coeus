@@ -47,8 +47,10 @@ export class View {
 	reached = $state(false);
 
 	readonly listing = new Listing({ cols: 80, row: 20, phase: 40, name: 0 });
-	/** until then a scroll is ours, not the person's */
-	private quiet = 0;
+	/** how far the page was scrolled when last heard of; a scroll to anywhere else is a person's */
+	private stood = 0;
+	/** a line asked for before it was read */
+	private sought: number | null = null;
 	private el: HTMLElement | null = null;
 	private char = 7.8;
 
@@ -63,10 +65,15 @@ export class View {
 		this.el = el;
 		this.measure();
 		this.take();
+		void this.find();
 		const scrolled = () => {
 			this.look();
-			if (performance.now() > this.quiet)
-				this.pinned = !this.job.over && scrollY > 0 && left() < NEAR;
+			const by = scrollY - this.stood;
+			this.stood = scrollY;
+			if (Math.abs(by) < 1) return;
+			// a page let go of past its end comes back up to it, and is at the end all along
+			if (left() < 2 || (by > 0 && left() < NEAR)) this.pinned = !this.job.over;
+			else if (by < 0) this.pinned = false;
 		};
 		const resized = new ResizeObserver(() => this.measure());
 		resized.observe(el);
@@ -92,7 +99,13 @@ export class View {
 		const line = this.reading;
 		if (!this.listing.reshape(shape)) return this.look();
 		this.changed();
-		if (this.reached) void tick().then(() => this.to(line));
+		this.keep(line);
+	}
+
+	/** has the page stand where it did in a list that was laid out again */
+	private keep(line: number) {
+		if (this.pinned) void this.follow();
+		else if (this.reached) void tick().then(() => this.to(line));
 	}
 
 	/** takes the lines the job has read since the last time */
@@ -102,7 +115,14 @@ export class View {
 		const { pinned } = this;
 		listing.add(job.lines.slice(listing.lines.length));
 		this.changed();
-		if (pinned) void this.follow();
+		if (this.sought !== null) void this.find();
+		else if (pinned) void this.follow();
+	}
+
+	/** goes to the line asked for, once the page is as long as what was read */
+	private async find() {
+		await tick();
+		if (this.sought !== null) this.pick(this.sought, true);
 	}
 
 	private changed() {
@@ -136,14 +156,15 @@ export class View {
 	}
 
 	private scroll(y: number) {
-		this.quiet = performance.now() + 400;
 		scrollTo({ top: Math.max(0, y), behavior: 'instant' });
+		this.stood = scrollY;
 		this.look();
 	}
 
 	/** puts a line where it is read */
 	to(line: number) {
 		if (!this.el) return;
+		this.pinned = false;
 		const { listing } = this;
 		const place = Math.min(listing.placeOf(line), listing.shown.length - 1);
 		if (place < 0) return;
@@ -152,9 +173,11 @@ export class View {
 		this.scroll(y - top - (innerHeight - top - bottom) * EYE + this.listing.row / 2);
 	}
 
-	/** the first line printed at a moment or after it */
-	when(at: Ms): number {
+	/** to the first line printed at a moment or after it */
+	seek(at: Ms) {
 		const { lines } = this.listing;
+		if (!lines.length) return;
+		if (!this.job.over && at > lines[lines.length - 1].at) return void this.follow();
 		let lo = 0;
 		let hi = lines.length;
 		while (lo < hi) {
@@ -162,11 +185,14 @@ export class View {
 			if (lines[mid].at < at) lo = mid + 1;
 			else hi = mid;
 		}
-		return Math.min(lo, lines.length - 1);
+		this.to(Math.min(lo, lines.length - 1));
 	}
 
-	/** to a line, which stays picked out, with whatever hides it put away */
+	/** to a line, which stays picked out, with whatever hides it put away, once it is read */
 	pick(line: number | null, move = false) {
+		const early = line !== null && (!this.el || line >= this.listing.lines.length);
+		this.sought = early ? line : null;
+		if (early) return;
 		this.picked = line;
 		mark(line);
 		if (line === null) return;
@@ -177,7 +203,6 @@ export class View {
 			this.set({ from: null, details, folded: new Set() });
 		}
 		if (!move) return;
-		this.pinned = false;
 		if (hidden) void tick().then(() => this.to(line));
 		else this.to(line);
 	}
@@ -188,7 +213,7 @@ export class View {
 		this.listing.set(this.show);
 		if ('from' in show) this.measure();
 		this.changed();
-		if (this.reached && !('query' in show)) void tick().then(() => this.to(line));
+		if (!('query' in show)) this.keep(line);
 	}
 
 	/** looks for something, standing at the first match from where the page is */
@@ -225,16 +250,18 @@ export class View {
 
 	/** to the end, and there as long as lines come */
 	async follow() {
-		this.pinned = true;
+		this.pinned = !this.job.over;
 		await tick();
 		const before = this.top();
 		this.scroll(document.documentElement.scrollHeight);
 		const moved = before - this.top();
 		if (!this.el || reduced() || moved <= 0 || moved > innerHeight) return;
-		this.el.animate([{ transform: `translateY(${moved}px)` }, { transform: 'none' }], {
-			duration: GLIDE,
-			easing: 'cubic-bezier(0.23, 1, 0.32, 1)'
-		});
+		// its parts, not the log: what they reach past its end makes the page no longer
+		for (const part of this.el.children)
+			part.animate([{ transform: `translateY(${moved}px)` }, { transform: 'none' }], {
+				duration: GLIDE,
+				easing: 'cubic-bezier(0.23, 1, 0.32, 1)'
+			});
 	}
 
 	/** every line that shows, as text */
