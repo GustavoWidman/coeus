@@ -22,9 +22,15 @@ export async function load(screen: Screen) {
 	if (loaded) here = { ...here, [screen]: loaded.default };
 }
 
-/** brings in every screen once the one opened is up, so none is waited for later */
+export const palette = () => import('./Palette.svelte');
+export const deploy = () => import('#lib/control/Deploy.svelte');
+
+/** brings in the rest once the screen opened is up, so nothing is waited for later */
 export function preload() {
-	const all = () => Object.keys(code).forEach((s) => load(s as Screen).catch(() => {}));
+	const all = () => {
+		for (const screen of Object.keys(code) as Screen[]) load(screen).catch(() => {});
+		for (const more of [palette, deploy]) more().catch(() => {});
+	};
 	if ('requestIdleCallback' in window) requestIdleCallback(all, { timeout: 3000 });
 	else setTimeout(all, 1500);
 }

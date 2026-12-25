@@ -9,7 +9,7 @@
 	import { boot } from './boot.svelte.ts';
 	import Boot from './Boot.svelte';
 	import './moves.css';
-	import { drawn, load, preload } from './screens.svelte.ts';
+	import { deploy, drawn, load, palette, preload } from './screens.svelte.ts';
 	import Sidebar from './Sidebar.svelte';
 	import Tabs from './Tabs.svelte';
 	import Toasts from './Toasts.svelte';
@@ -47,10 +47,10 @@
 {#if width.phone && nav.route.screen !== 'job'}<Tabs />{/if}
 <Toasts />
 {#if sheet.wanted}
-	{#await import('#lib/control/Deploy.svelte') then m}<m.default wanted={sheet.wanted} />{/await}
+	{#await deploy() then m}<m.default wanted={sheet.wanted} />{/await}
 {/if}
 {#if finding}
-	{#await import('./Palette.svelte') then m}<m.default close={() => (finding = false)} />{/await}
+	{#await palette() then m}<m.default close={() => (finding = false)} />{/await}
 {/if}
 
 <style>
