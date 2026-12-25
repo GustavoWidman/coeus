@@ -10,10 +10,9 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use super::{
     derive,
-    diffs::Diffs,
+    jobs::{Facts, Jobs},
     view::{
-        CommitView, DeploymentView, DiffSummary, LinkView, LiveProgress, MachineCard, MachineState,
-        VitalsView,
+        CommitView, DeploymentView, LinkView, LiveProgress, MachineCard, MachineState, VitalsView,
     },
 };
 use crate::{
@@ -120,8 +119,8 @@ pub enum Input {
         at: Timestamp,
         event: client::FleetEvent,
     },
-    /// a closure diff was read into the cache
-    Diffed,
+    /// a job's log told something new
+    Read,
     Vitals(VitalsView),
     /// every commit known so far, newest first
     Commits(Vec<CommitView>),
@@ -136,16 +135,16 @@ pub struct Aggregator {
     viewed: BTreeMap<Hostname, Timestamp>,
     /// the latest time any input carried
     now: Timestamp,
-    diffs: Arc<Diffs>,
+    jobs: Arc<Jobs>,
 }
 
 impl Aggregator {
-    pub fn new(hosts: &[Hostname], diffs: Arc<Diffs>) -> Self {
+    pub fn new(hosts: &[Hostname], jobs: Arc<Jobs>) -> Self {
         Self {
             state: FleetState::new(hosts),
             viewed: BTreeMap::new(),
             now: Timestamp(0),
-            diffs,
+            jobs,
         }
     }
 
@@ -193,7 +192,7 @@ impl Aggregator {
                     self.deployments();
                 }
             }
-            Input::Diffed => self.deployments(),
+            Input::Read => self.deployments(),
             Input::Vitals(vitals) => {
                 if self.card(&vitals.host).is_some() {
                     let rev = self.state.bump();
@@ -301,12 +300,12 @@ impl Aggregator {
             .into_iter()
             .map(|mut deployment| {
                 for row in &mut deployment.rows {
-                    if let Some(job) = &mut row.job {
-                        job.diff = self
-                            .diffs
-                            .cached(&row.host, job.id)
-                            .flatten()
-                            .map(|diff| DiffSummary::from(&*diff));
+                    if let Some(job) = &mut row.job
+                        && let Some(facts) = self.jobs.facts(&row.host, job.id)
+                    {
+                        let Facts { phases, diff, .. } = facts;
+                        job.phases = phases;
+                        job.diff = diff;
                     }
                 }
                 (deployment.order.clone(), deployment)

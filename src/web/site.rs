@@ -21,8 +21,8 @@ use tokio::sync::{mpsc, watch};
 use tower_http::services::{ServeDir, ServeFile};
 
 use super::{
-    diffs::Diffs,
     fleet::{Aggregator, FleetState, Input},
+    jobs::Jobs,
     logs,
     push::Push,
     session::Sessions,
@@ -61,14 +61,14 @@ pub struct Site {
     pub router: Router,
     pub inputs: mpsc::Sender<Input>,
     pub fleet: watch::Receiver<Arc<FleetState>>,
-    pub diffs: Arc<Diffs>,
+    pub jobs: Arc<Jobs>,
 }
 
 struct App {
     fleet: watch::Receiver<Arc<FleetState>>,
     hosts: Vec<Hostname>,
     source: Source,
-    diffs: Arc<Diffs>,
+    jobs: Arc<Jobs>,
     build: String,
     served_by: Hostname,
     access: Access,
@@ -81,22 +81,18 @@ impl Site {
     /// starts the aggregator over `hosts` and builds the site around it.
     /// views and links reach it through [Site::inputs]
     pub fn start(hosts: Vec<Hostname>, source: Source, settings: Settings) -> Self {
-        let diffs = Arc::new(Diffs::default());
-        let aggregator = Aggregator::new(&hosts, diffs.clone());
+        let jobs = Jobs::new(source.clone());
+        let aggregator = Aggregator::new(&hosts, jobs.clone());
         let (published, fleet) = watch::channel(Arc::new(aggregator.state().clone()));
         let (inputs, received) = mpsc::channel(256);
         tokio::spawn(aggregator.run(received, published));
-        tokio::spawn(
-            diffs
-                .clone()
-                .follow(source.clone(), fleet.clone(), inputs.clone()),
-        );
+        tokio::spawn(jobs.clone().follow(fleet.clone(), inputs.clone()));
 
         let app = Arc::new(App {
             fleet: fleet.clone(),
             hosts,
             source,
-            diffs: diffs.clone(),
+            jobs: jobs.clone(),
             build: settings.web_dir.as_deref().map_or_else(String::new, build),
             served_by: settings.served_by,
             access: settings.access,
@@ -120,7 +116,7 @@ impl Site {
             router,
             inputs,
             fleet,
-            diffs,
+            jobs,
         }
     }
 }
@@ -251,13 +247,15 @@ async fn diff(
         return StatusCode::NOT_FOUND.into_response();
     };
 
-    match app.diffs.get(&app.source, &host, job).await {
-        Ok(Some(diff)) => Json(DiffView::from(&*diff)).into_response(),
-        Ok(None) => (
-            StatusCode::NOT_FOUND,
-            format!("job {job} changed no packages"),
-        )
-            .into_response(),
+    match app.jobs.open(&host, job).await {
+        Ok(reading) => match reading.diff() {
+            Some(diff) => Json(DiffView::from(diff)).into_response(),
+            None => (
+                StatusCode::NOT_FOUND,
+                format!("job {job} changed no packages"),
+            )
+                .into_response(),
+        },
         Err(error) => (StatusCode::BAD_GATEWAY, format!("{error:#}")).into_response(),
     }
 }
