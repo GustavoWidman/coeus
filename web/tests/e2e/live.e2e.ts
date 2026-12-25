@@ -1,50 +1,63 @@
-import type { Locator } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, test } from './fleet.ts';
 
-/** the text a row says once its rolling digits settle */
-const said = (row: Locator) =>
-	row.evaluate((e) => {
-		const copy = e.cloneNode(true) as Element;
-		for (const old of copy.querySelectorAll('.dg > .o')) old.remove();
-		return copy.textContent ?? '';
-	});
-const builds = (text: string) => Number(/building · ([\d,]+)\//.exec(text)?.[1].replace(/,/g, ''));
+/** how many builds are done, wherever the page says so first */
+const built = async (page: Page) =>
+	Number(/building ([\d,]+) of/.exec((await page.locator('main').textContent()) ?? '')?.[1]);
 
-test('a build counts up in place, its changed digits rolling', async ({ open }) => {
+test('a build counts up while the page stays where it is', async ({ open, browserName }) => {
 	const page = await open('/', 10, 1);
-	const status = page.locator('[data-key="r-lab"] .row-s');
-	await expect(status).toContainText('building · ');
-	const first = builds(await said(status));
-	expect(first).toBeGreaterThan(0);
-	await expect
-		.poll(async () => builds(await said(status)), { timeout: 5000 })
-		.toBeGreaterThan(first);
-	await expect(page.locator('[data-key="r-lab"] .row-s .dg').first()).toBeAttached();
-	const rule = page.locator('[data-key="r-lab"] .rule > i');
-	const p = Number(await rule.evaluate((e) => (e as HTMLElement).style.getPropertyValue('--p')));
-	expect(p).toBeGreaterThan(0.2);
+	await expect.poll(() => built(page)).toBeGreaterThan(0);
+	const first = await built(page);
+	// what moves by itself is what a person's finger misses
+	const where = () =>
+		page
+			.locator('main h1, main h2')
+			.evaluateAll((all) => all.map((e) => (e as HTMLElement).offsetTop));
+	const placed = await where();
+	if (browserName === 'chromium')
+		await page.evaluate(() => {
+			const w = window as unknown as { shifted: number };
+			w.shifted = 0;
+			new PerformanceObserver((list) => {
+				for (const e of list.getEntries()) w.shifted += (e as unknown as { value: number }).value;
+			}).observe({ type: 'layout-shift' });
+		});
+	await page.waitForTimeout(6000);
+	expect(await built(page)).toBeGreaterThan(first);
+	expect(await where()).toEqual(placed);
+	if (browserName === 'chromium')
+		expect(
+			await page.evaluate(() => (window as unknown as { shifted: number }).shifted)
+		).toBeLessThan(0.001);
 });
 
-test('a finished job slides into the history and the next one starts', async ({ open }) => {
+test('a finished job joins the ones before it and the next one starts', async ({ open }) => {
 	// #61 verifies until 35.55 s, then #62, queued behind it, starts at 37.5 s
 	const page = await open('/machines/lab', 34.5, 1);
-	const history = page.locator('[data-key="hist"]');
-	await expect(page.locator('[data-key="run-61"]')).toBeVisible();
-	await expect(history.locator('[data-key="j-61"]')).toBeVisible({ timeout: 5000 });
-	await expect(history.locator('li').first()).toHaveAttribute('data-key', 'j-61');
-	await expect(history.locator('[data-key="j-61"] .js')).toContainText('succeeded');
-	await expect(page.locator('[data-key="run-61"]')).toHaveCount(0);
-	await expect(page.locator('[data-key="run-62"] .lbl')).toContainText(/Starting|Running/);
-	await expect(page.locator('.lt .status')).toContainText(/starting #62|preparing|fetching/);
+	await expect(page.getByRole('heading', { name: 'job 61' })).toBeVisible();
+	const newest = page.locator('.jobs li').first();
+	await expect(newest.locator('a')).toHaveAttribute('href', '/machines/lab/jobs/61', {
+		timeout: 5000
+	});
+	await expect(newest).toContainText('done in');
+	await expect(page.getByRole('heading', { name: 'job 62' })).toBeVisible();
+	await expect(page.locator('.state').first()).toContainText(/preparing|fetching/);
 });
 
 test('a machine that wakes catches up', async ({ open }) => {
 	// laptop-mac wakes at 67 s and catches up with #37
-	const page = await open('/', 65.5, 1);
-	const row = page.locator('[data-key="r-laptop-mac"]');
-	await expect(row.locator('.row-s')).toContainText('asleep');
-	await expect(row.locator('.row-s')).toContainText(/starting #37|catching up/, { timeout: 5000 });
-	await expect(row.locator('.dot')).not.toHaveAttribute('data-s', 'asleep');
+	const page = await open('/machines/laptop-mac', 65.5, 1);
+	const state = page.locator('.state').first();
+	await expect(state).toContainText('asleep');
+	await expect(state).toContainText(/starting its job|preparing|fetching/, { timeout: 5000 });
+	await expect(page.getByRole('heading', { name: 'job 37' })).toBeVisible({ timeout: 5000 });
+});
+
+test('a commit is told by its subject, and its hash beside it', async ({ open }) => {
+	const page = await open('/deployments/2d2eef4459f7ebbf', 95);
+	await expect(page.locator('main h1')).toHaveText('macs: ghostty for a terminal');
+	await expect(page.locator('main')).toContainText('main 2cbe6da');
 });
 
 test.describe('with reduced motion', () => {
@@ -52,9 +65,11 @@ test.describe('with reduced motion', () => {
 
 	test('updates start no animation', async ({ open }) => {
 		const page = await open('/machines/lab', 34.5, 1);
-		await expect(page.locator('[data-key="hist"] [data-key="j-61"]')).toBeVisible({
-			timeout: 5000
-		});
+		await expect(page.locator('.jobs li a').first()).toHaveAttribute(
+			'href',
+			'/machines/lab/jobs/61',
+			{ timeout: 5000 }
+		);
 		const lasting = await page.evaluate(() =>
 			document
 				.getAnimations()
@@ -64,6 +79,5 @@ test.describe('with reduced motion', () => {
 				.map((a) => (a as CSSAnimation).animationName ?? a.constructor.name)
 		);
 		expect(lasting).toEqual([]);
-		await expect(page.locator('.dg')).toHaveCount(0);
 	});
 });

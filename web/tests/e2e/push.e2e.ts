@@ -22,7 +22,7 @@ test.describe('notifications', () => {
 		await page.context().grantPermissions(['notifications'], { origin: fixture.base });
 		await page.goto(fixture.base + '/');
 		await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
-		await expect(page.locator('[data-key="r-lab"]').first()).toBeVisible();
+		await expect(page.locator('main h1').first()).toBeVisible();
 	}
 
 	/** delivers `data` to the service worker as the push service would */
@@ -101,9 +101,8 @@ test.describe('notifications', () => {
 			} catch {}
 		});
 		await expect(page).toHaveURL(`${fixture.base}/deployments/${ORDER}`);
-		await expect(page.locator('.top .crumbs b')).toHaveText('deployment');
-		// the simulated fleet never ran this one, as a deployment past the recent window
-		await expect(page.locator('.pane.mid')).toContainText('No deployment by this name');
+		// the simulated fleet never ran this one
+		await expect(page.locator('main')).toContainText('No machine remembers this one.');
 		expect(await shown(page)).toHaveLength(0);
 	});
 });

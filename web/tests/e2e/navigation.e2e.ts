@@ -1,130 +1,135 @@
-import { expect, standalone, test } from './fleet.ts';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fleet.ts';
+
+const title = (page: Page) => page.locator('main h1');
 
 test.describe('on a phone', () => {
 	test.skip(({ isMobile }) => !isMobile);
 
-	const top = (page: import('@playwright/test').Page) => page.locator('.stage > .screen').last();
+	const back = (page: Page) => page.locator('.bar .back');
 
-	test('a machine pushes over the fleet and back returns to it', async ({ open }) => {
+	test('back from a machine returns to the fleet where it was left', async ({ open }) => {
 		const page = await open('/', 10);
-		await page.locator('[data-key="r-lab"] a').click();
-		await expect(page).toHaveURL(/\/machines\/lab$/);
-		await expect(top(page).locator('h1')).toHaveText('lab');
-		await expect(page.locator('.screen')).toHaveCount(2);
-		await top(page).locator('.back').click();
+		const row = page.locator('main a', { hasText: 'oracle-2' }).last();
+		await row.scrollIntoViewIfNeeded();
+		const left = await page.evaluate(() => scrollY);
+		expect(left).toBeGreaterThan(100);
+		await row.click();
+		await expect(page).toHaveURL(/\/machines\/oracle-2$/);
+		await expect(title(page)).toHaveText('oracle-2');
+		expect(await page.evaluate(() => scrollY)).toBe(0);
+		await expect(back(page)).toHaveText('fleet');
+		await back(page).click();
 		await expect(page).toHaveURL(/\/$/);
-		await expect(page.locator('.screen')).toHaveCount(1);
-		await expect(top(page).locator('h1')).toHaveText('Fleet');
-
-		await page.locator('[data-key="r-oracle-1"] a').click();
-		await expect(top(page).locator('h1')).toHaveText('oracle-1');
-		await page.goBack();
-		await expect(page.locator('.screen')).toHaveCount(1);
-		await page.goForward();
-		await expect(top(page).locator('h1')).toHaveText('oracle-1');
+		await expect.poll(() => page.evaluate(() => scrollY)).toBe(left);
 	});
 
-	test('a link straight to a machine has the fleet under it', async ({ open }) => {
-		const page = await open('/machines/altar', 10);
-		await expect(top(page).locator('h1')).toHaveText('altar');
-		await expect(page.locator('.screen')).toHaveCount(2);
-		await top(page).locator('.back').click();
-		await expect(page).toHaveURL(/\/$/);
-		await expect(top(page).locator('h1')).toHaveText('Fleet');
-	});
-
-	test('the deployment opens from the fleet', async ({ open }) => {
-		const page = await open('/', 10);
-		await page.locator('.dep').click();
-		await expect(page).toHaveURL(/\/deployments\/2d2eef4459f7ebbf$/);
-		await expect(top(page).locator('h1')).toHaveText('main@2cbe6da');
-	});
-
-	test.describe('as a Home Screen app', () => {
-		test.beforeEach(({ page }) => standalone(page));
-
-		const swipe = async (page: import('@playwright/test').Page, to: number) => {
-			await page.mouse.move(4, 400);
-			await page.mouse.down();
-			for (let x = 20; x <= to; x += 20) await page.mouse.move(x, 400);
-			await page.mouse.up();
-		};
-
-		test('a swipe from the left edge goes back', async ({ open }) => {
-			const page = await open('/', 10);
-			await page.locator('[data-key="r-lab"] a').click();
-			await expect(top(page).locator('h1')).toHaveText('lab');
-			await page.waitForTimeout(400);
-			await swipe(page, 300);
-			await expect(page).toHaveURL(/\/$/);
-			await expect(page.locator('.screen')).toHaveCount(1);
-			await expect(top(page).locator('h1')).toHaveText('Fleet');
-			// the gesture already moved the screens, so the history step that follows moves nothing
-			await page.waitForTimeout(400);
-			await expect(page.locator('.screen')).toHaveCount(1);
-		});
-
-		test('a short swipe springs back', async ({ open }) => {
-			const page = await open('/machines/lab', 10);
-			await expect(top(page).locator('h1')).toHaveText('lab');
-			await page.mouse.move(4, 400);
-			await page.mouse.down();
-			await page.mouse.move(40, 400, { steps: 4 });
-			await page.waitForTimeout(300);
-			await page.mouse.move(60, 400, { steps: 4 });
-			await page.mouse.up();
-			await page.waitForTimeout(400);
-			await expect(page).toHaveURL(/\/machines\/lab$/);
-			await expect(page.locator('.screen')).toHaveCount(2);
-			expect(await top(page).evaluate((e) => getComputedStyle(e).transform)).toBe('none');
-		});
-	});
-
-	test('in a browser tab the left edge is left to the browser', async ({ open }) => {
+	test('the browser goes back and forward over the same screens', async ({ open }) => {
 		const page = await open('/machines/lab', 10);
-		await page.mouse.move(4, 400);
-		await page.mouse.down();
-		await page.mouse.move(300, 400, { steps: 10 });
-		await page.mouse.up();
-		await page.waitForTimeout(400);
+		await page.locator('a.running').click();
+		await expect(title(page)).toHaveText('lab, job 61');
+		await expect(back(page)).toHaveText('lab');
+		await page.goBack();
+		await expect(title(page)).toHaveText('lab');
+		await page.goForward();
+		await expect(title(page)).toHaveText('lab, job 61');
+	});
+
+	test('a link straight to a job leads back up to the fleet', async ({ open }) => {
+		const page = await open('/machines/lab/jobs/60', 10);
+		await back(page).click();
 		await expect(page).toHaveURL(/\/machines\/lab$/);
+		await back(page).click();
+		await expect(page).toHaveURL(/\/$/);
+	});
+
+	test('the tabs go to the three places, and mark the one shown', async ({ open }) => {
+		const page = await open('/', 10);
+		const tabs = page.locator('.tabs');
+		await tabs.getByText('deployments').click();
+		await expect(page).toHaveURL(/\/deployments$/);
+		await expect(tabs.locator('[aria-current=page]')).toHaveText('deployments');
+		await page.locator('main a', { hasText: 'macs: ghostty for a terminal' }).first().click();
+		await expect(title(page)).toHaveText('macs: ghostty for a terminal');
+		await expect(tabs.locator('[aria-current=page]')).toHaveText('deployments');
+		await tabs.getByText('settings').click();
+		await expect(page).toHaveURL(/\/settings$/);
+	});
+
+	test('no screen is wider than the phone', async ({ open }) => {
+		for (const path of [
+			'/',
+			'/deployments',
+			'/deployments/2d2eef4459f7ebbf',
+			'/machines/desktop-nixos',
+			'/machines/desktop-nixos/jobs/88',
+			'/settings'
+		]) {
+			const page = await open(path, 10);
+			await expect(page.locator('h1').first()).toBeVisible();
+			await page.waitForTimeout(300);
+			const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+			expect(wide, path).toBeLessThanOrEqual(0);
+		}
 	});
 });
 
 test.describe('on a desktop', () => {
 	test.skip(({ isMobile }) => isMobile);
 
-	test('the middle shows the newest deployment that reached more than one machine', async ({
-		open
-	}) => {
-		// at 10 s, a newer order of a snapshot to lab alone waits behind lab's build
+	test('the machines stand beside every screen, the one shown marked', async ({ open }) => {
 		const page = await open('/', 10);
-		await expect(page.locator('.pane.mid h1')).toHaveText('main@2cbe6da');
-		await expect(page.locator('.pane.left .dep .src')).toHaveText('main@2cbe6da');
-		await expect(page.locator('.top .crumbs b')).toHaveText('deployment');
-	});
-
-	test("a one-machine order shows in that machine's queue and history", async ({ open }) => {
-		const page = await open('/machines/lab', 10);
-		await expect(page.locator('[data-key="q"] [data-key="j-62"]')).toContainText(
-			'snapshot 3f9a1c0'
-		);
-		const later = await open('/machines/lab', 58);
-		await expect(later.locator('[data-key="hist"] [data-key="j-62"]')).toContainText(
-			'snapshot 3f9a1c0'
-		);
-		await expect(later.locator('.pane.left .dep .src')).toHaveText('main@2cbe6da');
-	});
-
-	test('picking a machine shows it in the middle and marks its row', async ({ open }) => {
-		const page = await open('/', 10);
-		await page.locator('[data-key="r-desktop-nixos"] a').click();
+		const side = page.locator('.side');
+		await side.getByRole('link', { name: 'desktop-nixos' }).click();
 		await expect(page).toHaveURL(/\/machines\/desktop-nixos$/);
-		await expect(page.locator('.pane.mid h1')).toHaveText('desktop-nixos');
-		await expect(page.locator('[data-key="r-desktop-nixos"] .row')).toHaveClass(/sel/);
-		await expect(page.locator('.top .crumbs b')).toHaveText('desktop-nixos');
+		await expect(title(page)).toHaveText('desktop-nixos');
+		await expect(side.locator('[aria-current=page]')).toContainText('desktop-nixos');
 		await page.goBack();
-		await expect(page.locator('.pane.mid h1')).toHaveText('main@2cbe6da');
-		await expect(page.locator('.row.sel')).toHaveCount(0);
+		await expect(side.locator('[aria-current=page]')).toHaveText('fleet');
 	});
+
+	test('the keyboard finds a machine and opens it', async ({ open }) => {
+		const page = await open('/', 10);
+		await expect(title(page)).toBeVisible();
+		await page.keyboard.press('Control+k');
+		await expect(page.getByRole('combobox', { name: 'find or do' })).toBeFocused();
+		await page.keyboard.type('oracle-2');
+		await expect(page.locator('[role=option][aria-selected=true]')).toContainText('oracle-2');
+		await page.keyboard.press('Enter');
+		await expect(page).toHaveURL(/\/machines\/oracle-2$/);
+		await expect(page.locator('dialog')).toHaveCount(0);
+	});
+
+	test('the arrows go round the dial, which reads the machine they stop at', async ({ open }) => {
+		const page = await open('/', 10);
+		const dial = page.getByRole('group', { name: 'the fleet' });
+		await dial.getByRole('link').first().focus();
+		await page.keyboard.press('ArrowRight');
+		await expect(page.locator('.dial .mid').first()).toContainText('desktop-nixos');
+		await page.keyboard.press('Enter');
+		await expect(page).toHaveURL(/\/machines\/desktop-nixos$/);
+	});
+});
+
+test('older deployments come as the list nears its end', async ({ open }) => {
+	const page = await open('/deployments', 10);
+	const rows = page.locator('main li a');
+	await expect(rows.first()).toBeVisible();
+	const first = await rows.count();
+	await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight }));
+	await expect.poll(() => rows.count()).toBeGreaterThan(first);
+});
+
+test('the list keeps to what is asked of it', async ({ open }) => {
+	const page = await open('/deployments', 10);
+	await page.getByRole('radio', { name: 'previews' }).click();
+	await page.locator('.pick select').selectOption('failed');
+	const rows = page.locator('main li a');
+	await expect(rows.first()).toBeVisible();
+	for (const text of await rows.allTextContents()) expect(text).toContain('failed');
+});
+
+test('a deployment no machine remembers says so', async ({ open }) => {
+	const page = await open('/deployments/0000000000000000', 10);
+	await expect(page.locator('main')).toContainText('No machine remembers this one.');
 });
