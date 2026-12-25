@@ -91,7 +91,7 @@ export class Listing {
 	named(place: number) {
 		const line = this.shown[place];
 		const from = this.lines[line].from;
-		return from !== undefined && from !== this.lines[this.shown[place - 1]]?.from;
+		return from !== null && from !== this.lines[this.shown[place - 1]]?.from;
 	}
 
 	top(place: number) {

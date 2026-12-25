@@ -4,7 +4,7 @@ import { Listing, SHOW, type Shape } from './listing.ts';
 import { breaks, rows, shown } from './text.ts';
 
 const line = (text: string, more: Partial<LogLine> = {}): LogLine =>
-	({ at: 0, kind: 'note', text, ...more }) as LogLine;
+	({ at: 0, kind: 'note', text, from: null, detail: false, ...more });
 
 const hash = 'z7h7badbzq9f9hhlir3p0jg67gwyiziq';
 

@@ -3,6 +3,8 @@
  * trusts its types. A field the app does not know is dropped, so a newer server may add fields.
  */
 import type {
+	ActionView,
+	CommitView,
 	DeploymentRow,
 	DeploymentView,
 	FleetEvent,
@@ -17,11 +19,14 @@ import type {
 	OrderId,
 	OriginView,
 	OutcomeView,
+	PhaseSpan,
 	PhaseView,
 	SourceView,
 	TallyView,
 	UnreachView,
+	Verdict,
 	Viewer,
+	VitalsView,
 	WaveView
 } from './types.ts';
 
@@ -36,14 +41,20 @@ const fail = (at: string, want: string): never => {
 export const str: Parser<string> = (v, at) => (typeof v === 'string' ? v : fail(at, 'a string'));
 export const num: Parser<number> = (v, at) =>
 	typeof v === 'number' && Number.isFinite(v) ? v : fail(at, 'a number');
-const bool: Parser<boolean> = (v, at) => (typeof v === 'boolean' ? v : fail(at, 'true or false'));
-const host = str as Parser<Hostname>;
+export const bool: Parser<boolean> = (v, at) => (typeof v === 'boolean' ? v : fail(at, 'true or false'));
+export const host = str as Parser<Hostname>;
 const order = str as Parser<OrderId>;
 
 export const nullable =
 	<T>(p: Parser<T>): Parser<T | null> =>
 	(v, at) =>
 		v === null ? null : p(v, at);
+
+/** a field the server leaves out when it says nothing */
+export const optional =
+	<T>(p: Parser<T>, otherwise: T): Parser<T> =>
+	(v, at) =>
+		v === undefined ? otherwise : p(v, at);
 
 export const list =
 	<T>(p: Parser<T>): Parser<T[]> =>
@@ -84,7 +95,7 @@ export function tagged<T extends { kind: string }>(cases: Cases<T>): Parser<T> {
 
 export const none: Parser<Record<never, never>> = (v, at) => (record(v, at), {});
 
-const phase: Parser<PhaseView> = oneOf(
+export const phase: Parser<PhaseView> = oneOf(
 	'preparing',
 	'fetching',
 	'evaluating',
@@ -93,7 +104,7 @@ const phase: Parser<PhaseView> = oneOf(
 	'verifying'
 );
 
-const source = tagged<SourceView>({
+export const source = tagged<SourceView>({
 	git: obj({ rev: str, git_ref: nullable(str) }),
 	snapshot: obj({ label: str, nar_hash: str }),
 	generation: obj({ number: num })
@@ -112,7 +123,7 @@ const origin = tagged<OriginView>({
 });
 
 const failure = obj({ phase, message: str });
-export const outcome = tagged<OutcomeView>({
+const outcome = tagged<OutcomeView>({
 	succeeded: none,
 	up_to_date: none,
 	cancelled: none,
@@ -122,11 +133,13 @@ export const outcome = tagged<OutcomeView>({
 	rolled_back: failure
 });
 
+const action: Parser<ActionView> = oneOf('switch', 'boot', 'test', 'build');
+
 export const job = obj<JobCard>({
 	id: num,
 	order,
 	source,
-	action: oneOf('switch', 'boot', 'test', 'build'),
+	action,
 	origin,
 	state: tagged<JobStateView>({
 		queued: none,
@@ -139,7 +152,8 @@ export const job = obj<JobCard>({
 	phase_started_at: nullable(num),
 	toplevel: nullable(str),
 	attempt: num,
-	changes: nullable(num)
+	phases: list(obj<PhaseSpan>({ phase, started_at: num, ended_at: nullable(num) })),
+	diff: nullable(obj({ changes: num, size_delta: num }))
 });
 
 const link = tagged<LinkView>({
@@ -158,7 +172,8 @@ const link = tagged<LinkView>({
 const follow = obj<FollowView>({
 	git_ref: str,
 	latest: nullable(obj({ rev: str, committed_at: num })),
-	paused: bool
+	paused: bool,
+	behind: nullable(num)
 });
 
 const state = obj<MachineState>({
@@ -175,7 +190,8 @@ const state = obj<MachineState>({
 	follow: nullable(follow),
 	running: nullable(job),
 	next: nullable(job),
-	recent: list(job)
+	recent: list(job),
+	last_deploy: nullable(job)
 });
 
 const machine = obj<MachineCard>({ host, link, state: nullable(state) });
@@ -202,21 +218,46 @@ const wave = obj<WaveView>({
 const row = obj<DeploymentRow>({
 	host,
 	wave: nullable(num),
-	verdict: oneOf('waiting', 'running', 'done', 'failed', 'pending', 'catching_up', 'caught_up'),
-	job: nullable(num),
-	diff: nullable(obj({ changes: num, size_delta: num }))
+	verdict: oneOf<Verdict>(
+		'waiting',
+		'running',
+		'done',
+		'superseded',
+		'failed',
+		'rolled_back',
+		'cancelled',
+		'interrupted',
+		'pending',
+		'catching_up',
+		'caught_up'
+	),
+	job: nullable(job)
 });
 
-const deployment = obj<DeploymentView>({
+export const deployment = obj<DeploymentView>({
 	order,
 	source,
 	origin,
-	action: oneOf('switch', 'boot', 'test', 'build'),
-	subject: nullable(str),
+	action,
+	commits: list(str),
 	ordered_at: num,
 	settled_at: nullable(num),
 	waves: list(wave),
 	rows: list(row)
+});
+
+export const commit = obj<CommitView>({ rev: str, subject: str, author: str, committed_at: num });
+
+const vitals = obj<VitalsView>({
+	host,
+	at: num,
+	cpu: num,
+	cores: num,
+	memory_used: num,
+	memory_total: num,
+	disk_used: num,
+	disk_total: num,
+	booted_at: num
 });
 
 const viewer = obj<Viewer>({ login: str, device: str, expires_at: num });
@@ -229,11 +270,15 @@ const event = tagged<FleetEvent>({
 		viewer,
 		machines: list(machine),
 		progress: list(progress),
-		deployments: list(deployment)
+		vitals: list(vitals),
+		deployments: list(deployment),
+		commits: list(commit)
 	}),
 	machine: obj({ machine }),
 	progress: obj({ progress }),
 	progress_cleared: obj({ host }),
+	vitals: obj({ vitals }),
+	commits: obj({ commits: list(commit) }),
 	deployment: obj({ deployment }),
 	deployment_removed: obj({ order }),
 	expired: none
@@ -247,4 +292,10 @@ export function json(data: string): unknown {
 	}
 }
 
-export const parseFleetEvent = (data: string): FleetEvent => event(json(data), 'event');
+/** a parser of one kind of answer */
+export const reads =
+	<T>(p: Parser<T>, name: string) =>
+	(data: string): T =>
+		p(json(data), name);
+
+export const parseFleetEvent = reads(event, 'event');

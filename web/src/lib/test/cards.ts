@@ -1,5 +1,7 @@
 /** Fleet entities for tests, each a sensible default changed by what a test passes. */
+import { PHASES } from '#lib/derive/job.ts';
 import type {
+	CommitView,
 	DeploymentRow,
 	DeploymentView,
 	Hostname,
@@ -7,7 +9,9 @@ import type {
 	LiveProgress,
 	MachineCard,
 	MachineState,
-	OrderId
+	OrderId,
+	PhaseSpan,
+	VitalsView
 } from '#lib/wire/types.ts';
 
 export const T = 1_794_927_600_000;
@@ -33,9 +37,20 @@ export const job = (over: Partial<JobCard> = {}): JobCard => ({
 	phase_started_at: T - 200_000,
 	toplevel: null,
 	attempt: 1,
-	changes: null,
+	phases: [],
+	diff: null,
 	...over
 });
+
+/** the phases of a job that began at `from`, by how many seconds each took; the last one may still run */
+export const phases = (from: number, ...took: (number | null)[]): PhaseSpan[] => {
+	let at = from;
+	return took.map((s, i) => {
+		const started_at = at;
+		if (s !== null) at += s * 1000;
+		return { phase: PHASES[i], started_at, ended_at: s === null ? null : at };
+	});
+};
 
 export const finished = (
 	id: number,
@@ -63,10 +78,11 @@ export const state = (over: Partial<MachineState> = {}): MachineState => ({
 	pending_boot: false,
 	reboot_required: false,
 	deployed: { kind: 'git', rev: '91f0e2a6238c2f455a5265a1111c070585c7553c', git_ref: 'main' },
-	follow: { git_ref: 'deployed', latest: null, paused: false },
+	follow: { git_ref: 'main', latest: null, paused: false, behind: null },
 	running: null,
 	next: null,
 	recent: [finished(60, { kind: 'succeeded' }, T - 2 * 3_600_000)],
+	last_deploy: finished(60, { kind: 'succeeded' }, T - 2 * 3_600_000),
 	...over
 });
 
@@ -91,8 +107,7 @@ export const row = (name: string, over: Partial<DeploymentRow> = {}): Deployment
 	host: host(name),
 	wave: 0,
 	verdict: 'done',
-	job: 1,
-	diff: null,
+	job: finished(1, { kind: 'succeeded' }, T - 60_000),
 	...over
 });
 
@@ -101,10 +116,30 @@ export const deployment = (over: Partial<DeploymentView> = {}): DeploymentView =
 	source: { kind: 'git', rev: '2cbe6da7e56b76230b636eccac43a797985e81e1', git_ref: 'main' },
 	origin: { kind: 'follow' },
 	action: 'switch',
-	subject: null,
+	commits: [],
 	ordered_at: T - 400_000,
 	settled_at: null,
 	waves: [{ name: null, hosts: [host('oracle-1')], started_at: T - 400_000, settled_at: null }],
 	rows: [row('oracle-1')],
+	...over
+});
+
+export const commit = (rev: string, subject: string, ago = 3_600_000): CommitView => ({
+	rev,
+	subject,
+	author: 'gustavo',
+	committed_at: T - ago
+});
+
+export const vitals = (name: string, over: Partial<VitalsView> = {}): VitalsView => ({
+	host: host(name),
+	at: T,
+	cpu: 0.46,
+	cores: 16,
+	memory_used: 88e9,
+	memory_total: 128e9,
+	disk_used: 2.9e12,
+	disk_total: 3.7e12,
+	booted_at: T - 60 * 86_400_000,
 	...over
 });
