@@ -1,4 +1,5 @@
 mod ansi;
+mod commits;
 mod diff;
 mod filter;
 mod fold;

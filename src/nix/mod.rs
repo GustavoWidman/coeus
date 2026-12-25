@@ -1,6 +1,7 @@
 //! what nix prints, understood: its `internal-json` log and its closure diffs
 
 mod ansi;
+mod commits;
 mod diff;
 mod filter;
 mod flake;
@@ -15,6 +16,7 @@ mod test;
 pub const FLAKE_FEATURES: &str = "nix-command flakes pipe-operators";
 
 pub use ansi::strip_ansi;
+pub use commits::GitCache;
 pub use filter::*;
 pub use flake::FlakeRepo;
 pub use fold::*;
