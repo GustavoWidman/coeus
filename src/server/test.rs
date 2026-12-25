@@ -7,10 +7,10 @@ use crate::{
             Action, AttachFrame, JobEvent, JobId, JobSelector, JobState, NixOptions, Order,
             OrderId, Origin, Outcome, Placement, Source,
         },
-        proto::TerminalSize,
+        proto::{CommitsResponse, TerminalSize},
     },
     config::FollowSettings,
-    testing::{GitFlake, Harness, Served},
+    testing::{GitFlake, Harness, Served, VITALS},
 };
 
 fn order(id: u64) -> Order {
@@ -293,5 +293,52 @@ async fn a_read_only_key_is_refused_work_and_keeps_its_connection() {
         .next()
         .await;
     refused(drawn.unwrap_err());
+    served.stop();
+}
+
+#[tokio::test]
+async fn a_read_only_key_asks_for_vitals_and_commits() {
+    let repo = GitFlake::init();
+    repo.git(&["commit", "--quiet", "--allow-empty", "-m", &"é".repeat(400)]);
+    for _ in 0..CommitsResponse::MAX {
+        repo.git(&["commit", "--quiet", "--allow-empty", "-m", &"x".repeat(400)]);
+    }
+    let harness = Harness::versioned(tempfile::tempdir().unwrap(), "0.23.0").await;
+    std::fs::create_dir(harness.clones()).unwrap();
+    let clone = harness.clones().join("repo");
+    repo.git(&["clone", "--quiet", "--bare", ".", clone.to_str().unwrap()]);
+    let served = Served::serve(harness).await;
+    let mut reader = served.reader().await;
+
+    assert_eq!(reader.vitals().await.unwrap(), VITALS);
+
+    let head = repo.git(&["rev-parse", "HEAD"]).parse().unwrap();
+    let commits = reader.commits(head, u32::MAX).await.unwrap();
+    assert_eq!(commits.len(), CommitsResponse::MAX);
+    assert_eq!(commits[0].rev, head);
+    assert_eq!(commits[0].subject, format!("{}…", "x".repeat(256)));
+
+    let wide = repo.git(&["rev-parse", "HEAD~100"]).parse().unwrap();
+    let commits = reader.commits(wide, 1).await.unwrap();
+    assert_eq!(commits[0].subject, format!("{}…", "é".repeat(128)));
+
+    let unknown = "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1".parse().unwrap();
+    assert!(reader.commits(unknown, 10).await.unwrap().is_empty());
+    served.stop();
+}
+
+#[tokio::test]
+async fn an_older_daemon_is_not_asked_for_vitals_or_commits() {
+    let harness = Harness::versioned(tempfile::tempdir().unwrap(), "0.22.2").await;
+    let served = Served::serve(harness).await;
+    let mut client = served.client().await;
+
+    // the fake would answer both, so an error means nothing was sent
+    let error = client.vitals().await.unwrap_err().to_string();
+    assert!(error.contains("lab runs coeus 0.22.2"), "{error}");
+    let rev = "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1".parse().unwrap();
+    assert!(client.commits(rev, 10).await.is_err());
+
+    assert!(client.view().await.is_ok(), "the connection still serves");
     served.stop();
 }

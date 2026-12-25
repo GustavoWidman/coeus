@@ -51,6 +51,19 @@ pub struct HostInfo {
     pub version: String,
 }
 
+impl HostInfo {
+    /// the first release whose daemon answers for its vitals and commits
+    const OBSERVABLE: [u64; 3] = [0, 23, 0];
+
+    /// whether this daemon knows the packets that ask for vitals and commits.
+    /// one that does not drops the connection they come on, so a version that
+    /// cannot be read, a pre-release among them, counts as too old.
+    pub fn answers_vitals_and_commits(&self) -> bool {
+        let numbers: Result<Vec<u64>, _> = self.version.split('.').map(str::parse).collect();
+        numbers.is_ok_and(|version| version.len() == 3 && version[..] >= Self::OBSERVABLE[..])
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Platform {
     NixOs,

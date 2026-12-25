@@ -33,13 +33,13 @@ pub use targets::Targets;
 use crate::{
     common::{
         model::{
-            Admission, CancelReport, Generation, HostInfo, JobSelector, JobSummary, MachineView,
-            Order, Pinned, Rejection,
+            Admission, CancelReport, Commit, CommitSha, Generation, HostInfo, JobSelector,
+            JobSummary, MachineView, Order, Pinned, Rejection, Vitals,
         },
         proto::{
-            AttachRequest, CancelRequest, CatchUpRequest, DeployRequest, GenerationsRequest,
-            HistoryRequest, Packet, RebootRequest, ResolveRequest, TerminalSize, UploadBegin,
-            UploadChunk, WatchRequest,
+            AttachRequest, CancelRequest, CatchUpRequest, CommitsRequest, DeployRequest,
+            GenerationsRequest, HistoryRequest, Packet, RebootRequest, ResolveRequest,
+            TerminalSize, UploadBegin, UploadChunk, VitalsRequest, WatchRequest,
         },
         stream::EncryptedStream,
     },
@@ -138,6 +138,39 @@ impl CoeusClient {
             Packet::GenerationsResponse(response) => Ok(response.generations),
             other => unexpected(other),
         }
+    }
+
+    /// how hard the machine works. fails without asking when its daemon is too
+    /// old to know the question, as `commits` does.
+    pub async fn vitals(&mut self) -> Result<Vitals> {
+        self.require_vitals_and_commits()?;
+        match self.ask(VitalsRequest {}).await? {
+            Packet::VitalsResponse(response) => Ok(response.vitals),
+            other => unexpected(other),
+        }
+    }
+
+    /// `rev` and the commits it builds on, newest first, at most `limit` and
+    /// never more than a hundred; empty when the machine has no clone that
+    /// holds `rev`
+    pub async fn commits(&mut self, rev: CommitSha, limit: u32) -> Result<Vec<Commit>> {
+        self.require_vitals_and_commits()?;
+        match self.ask(CommitsRequest { rev, limit }).await? {
+            Packet::CommitsResponse(response) => Ok(response.commits),
+            other => unexpected(other),
+        }
+    }
+
+    /// a daemon drops a connection that brings a packet it does not know
+    fn require_vitals_and_commits(&self) -> Result<()> {
+        if self.host.answers_vitals_and_commits() {
+            return Ok(());
+        }
+        Err(eyre!(
+            "{} runs coeus {}, which reports neither vitals nor commits",
+            self.host.hostname,
+            self.host.version
+        ))
     }
 
     pub async fn reboot(&mut self) -> Result<()> {
