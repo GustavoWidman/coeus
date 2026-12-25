@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
 	import Glyph from '#lib/dial/Glyph.svelte';
-	import { perform, reason, stage } from './acts.svelte.ts';
+	import { perform, reason, stage, type Said } from './acts.svelte.ts';
 
 	let {
 		act,
@@ -21,7 +21,7 @@
 		/** what it does, the same wherever it is offered: `reboot lab` */
 		act: string;
 		label: string;
-		run: () => Promise<string>;
+		run: () => Promise<Said>;
 		pending?: string;
 		done?: string;
 		hold?: boolean;
@@ -53,7 +53,11 @@
 
 	const why = $derived(here ? reason(act) : '');
 
-	const send = () => perform(act, run, here);
+	let alive = true;
+	function send() {
+		const sent = act;
+		return perform(sent, run, () => here && alive && act === sent);
+	}
 
 	function press() {
 		if (holding || disabled || is !== 'idle') return;
@@ -110,6 +114,7 @@
 	}
 
 	$effect(() => () => {
+		alive = false;
 		clearTimeout(timer);
 		clearTimeout(hinting);
 	});
@@ -128,7 +133,7 @@
 			<Glyph state="done" size={15} />{done}
 		</span>
 		<span class:on={face === 'failed'} aria-hidden={face !== 'failed'}>
-			<Glyph state="failed" size={15} />not sent
+			<Glyph state="failed" size={15} />failed
 		</span>
 	</span>
 {/snippet}
@@ -151,6 +156,7 @@
 	onpointercancel={release}
 	onkeydown={key}
 	onkeyup={key}
+	onblur={release}
 	oncontextmenu={(e) => hold && e.preventDefault()}
 >
 	{@render faces()}

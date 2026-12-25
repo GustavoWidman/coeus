@@ -20,7 +20,8 @@
 	const awake = (card: MachineCard) => card.link.kind === 'connected';
 	// what it opens with; what is chosen from there on is the person's
 	// svelte-ignore state_referenced_locally
-	const { hosts, source, action: asked } = wanted;
+	const mine = wanted;
+	const { hosts, source, action: asked } = mine;
 
 	/** the refs machines follow, the one most of them do first */
 	const refs = (() => {
@@ -80,18 +81,24 @@
 	const flip = () => (picked = all ? [] : fleet.machines.filter(awake).map((m) => m.host));
 
 	const says = (card: MachineCard) => {
-		if (!awake(card)) return 'out of reach, catches up later';
 		const { state } = card;
+		if (!awake(card))
+			return `out of reach${state?.follow && !state.follow.paused ? ', catches up later' : ''}`;
 		const late = behind(state);
 		const job = state?.running ? 'busy, so it waits its turn' : '';
 		return job || [runs(state?.deployed), late ? `${late} behind` : ''].filter(Boolean).join(', ');
 	};
 
-	const order = draw();
+	/** sent again it stays one order, for as long as it asks for the same thing */
+	const order = $derived((void [what, typed, action], draw()));
 	async function send() {
-		const said = await deploy(picked, chosen!, action, order);
-		sheet.close();
-		go({ screen: 'deployment', order });
+		const sent = order;
+		const said = await deploy(picked, chosen!, action, sent);
+		// a sheet put away or changed in the meantime is about something else
+		if (sheet.wanted === mine && order === sent) {
+			sheet.close();
+			go({ screen: 'deployment', order: sent });
+		}
 		return said;
 	}
 </script>

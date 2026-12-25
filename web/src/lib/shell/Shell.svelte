@@ -1,10 +1,11 @@
 <!-- The app past signing in: where to go, the screen that is open, and what lies over it. -->
 <script lang="ts">
 	import '#lib/stream/run.ts';
-	import { ask } from '#lib/control/orders.svelte.ts';
+	import { ask, orders } from '#lib/control/orders.svelte.ts';
 	import { sheet } from '#lib/control/sheet.svelte.ts';
 	import { nav } from '#lib/nav/router.svelte.ts';
-	import { href } from '#lib/nav/routes.ts';
+	import { about } from '#lib/nav/routes.ts';
+	import { fleet } from '#lib/stream/fleet.svelte.ts';
 	import { width } from '#lib/ui/width.svelte.ts';
 	import { boot } from './boot.svelte.ts';
 	import Boot from './Boot.svelte';
@@ -15,8 +16,6 @@
 	import Toasts from './Toasts.svelte';
 
 	const Screen = $derived(drawn(nav.route.screen));
-	/** a screen about something else starts over */
-	const about = $derived(href({ ...nav.route, line: undefined } as typeof nav.route));
 
 	let finding = $state(false);
 	const find = () => (finding = true);
@@ -29,6 +28,10 @@
 
 	void load(nav.route.screen).then(preload);
 	void ask();
+	// a server that did not say whether it takes orders is asked again once it is back
+	$effect(() => {
+		if (fleet.link === 'live' && !orders.known) void ask();
+	});
 </script>
 
 <svelte:window onkeydown={keys} />
@@ -41,13 +44,16 @@
 	{#if boot.view === 'waiting'}
 		<Boot />
 	{:else if boot.view === 'fleet' && Screen}
-		{#key about}<Screen />{/key}
+		<!-- a screen about something else starts over -->
+		{#key about(nav.route)}<Screen />{/key}
 	{/if}
 </div>
 {#if width.phone && nav.route.screen !== 'job'}<Tabs />{/if}
 <Toasts />
 {#if sheet.wanted}
-	{#await deploy() then m}<m.default wanted={sheet.wanted} />{/await}
+	{#key sheet.wanted}
+		{#await deploy() then m}<m.default wanted={sheet.wanted} />{/await}
+	{/key}
 {/if}
 {#if finding}
 	{#await palette() then m}<m.default close={() => (finding = false)} />{/await}
