@@ -86,13 +86,29 @@
 		['failed', 'rolled back'].includes(stateOf(job))
 			? (cause(job) ?? went(job, now.ms))
 			: went(job, now.ms);
-	const locked = $derived(busy ? 'after this job' : !awake ? 'out of reach' : '');
+	const going = $derived(s?.word === 'rebooting');
+	/** when the machine can do as it is told, if not now */
+	const locked = $derived(busy ? 'after this job' : !awake || going ? `once ${host} is back` : '');
 </script>
 
+{#snippet restart(label: string)}
+	<Act
+		act="reboot {host}"
+		{label}
+		run={() => reboot(host)}
+		pending="rebooting"
+		disabled={!!locked}
+		hold
+	/>
+{/snippet}
+
 {#snippet offers()}
-	{#if orders.on && awake}
+	{#if orders.on && (awake || going)}
 		<div class="acts offers">
-			<button class="btn" onclick={() => sheet.open({ hosts: [host] })}>deploy to {host}</button>
+			{#if reboots(st)}{@render restart('reboot')}{/if}
+			<button class="btn" disabled={!awake || going} onclick={() => sheet.open({ hosts: [host] })}>
+				deploy to {host}
+			</button>
 			{#if s?.state === 'behind'}
 				<Act act="catch up {host}" label="catch up" run={() => catchUp(host)} pending="looking" />
 			{/if}
@@ -265,25 +281,16 @@
 			</section>
 		{/if}
 
-		{#if orders.on}
+		{#if orders.on && !(reboots(st) && (awake || going))}
 			<section class="block last">
 				<div>
 					<h2>reboot</h2>
 					<p class="sub">
-						{#if reboots(st)}{st?.reboot_required
-								? 'Its new kernel runs only after one.'
-								: 'What was deployed runs only after one.'}{:else}Nothing waits for one.{/if}
-						{#if locked}Possible {locked === 'out of reach' ? `once ${host} is back` : locked}.{/if}
+						{reboots(st) ? 'It waits for one.' : 'Nothing waits for one.'}
+						{#if locked}Possible {locked}.{/if}
 					</p>
 				</div>
-				<Act
-					act="reboot {host}"
-					label="reboot {host}"
-					run={() => reboot(host)}
-					pending="rebooting"
-					disabled={!!locked}
-					hold
-				/>
+				{@render restart(`reboot ${host}`)}
 			</section>
 		{/if}
 	{/if}
