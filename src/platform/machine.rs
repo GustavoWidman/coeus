@@ -12,12 +12,16 @@ use tokio::process::Command;
 use super::{
     SystemFacts, SystemRoot,
     launcher::{Launcher, Task},
+    vitals::Meter,
 };
 use crate::{
-    common::model::{Action, FdaStatus, Generation, HostInfo, JobId, Platform},
+    common::model::{
+        Action, Commit, CommitSha, FdaStatus, Generation, HostInfo, JobId, Platform, Vitals,
+    },
     config::DaemonSettings,
     engine::Host,
     job::JobDir,
+    nix::GitCache,
 };
 
 /// the machine coeusd runs on: what it is, what it runs, and how coeusd
@@ -30,6 +34,8 @@ pub struct Machine {
     state_dir: PathBuf,
     /// this coeusd's own binary, so a job runs on the version that admitted it
     exe: PathBuf,
+    meter: Meter,
+    clones: GitCache,
 }
 
 impl Machine {
@@ -49,6 +55,8 @@ impl Machine {
             launcher,
             state_dir: settings.state_dir.clone(),
             exe,
+            meter: Meter::default(),
+            clones: GitCache::of_nix(),
         })
     }
 
@@ -102,6 +110,14 @@ impl Host for Machine {
     /// newest first
     async fn generations(&self) -> Result<Vec<Generation>> {
         self.system.generations()
+    }
+
+    async fn vitals(&self) -> Result<Vitals> {
+        self.meter.read().await
+    }
+
+    async fn commits(&self, rev: CommitSha, limit: usize) -> Result<Vec<Commit>> {
+        self.clones.log(rev, limit).await
     }
 
     /// starts `coeusd run <dir>` detached from coeusd; a runner already running

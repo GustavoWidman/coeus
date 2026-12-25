@@ -1,7 +1,8 @@
-use crate::common::model::{Failure, JobState, JobSummary, JobView, MachineView, Outcome};
+use crate::common::model::{Commit, Failure, JobState, JobSummary, JobView, MachineView, Outcome};
 
 /// bounds what goes on the wire so every packet fits one encrypted frame:
-/// failure messages and tails are clipped, the full text stays in the job log
+/// failure messages and tails are clipped, the full text stays in the job log,
+/// and so are the subjects and authors of commits
 pub(super) trait Fit {
     fn fit(self) -> Self;
 }
@@ -29,6 +30,14 @@ impl Fit for JobSummary {
         {
             failure.clip();
         }
+        self
+    }
+}
+
+impl Fit for Commit {
+    fn fit(mut self) -> Self {
+        clip(&mut self.subject, 256);
+        clip(&mut self.author, 64);
         self
     }
 }

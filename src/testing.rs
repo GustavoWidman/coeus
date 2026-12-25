@@ -13,8 +13,8 @@ use crate::{
     client::CoeusClient,
     common::{
         model::{
-            Action, FdaStatus, Generation, HostInfo, JobEvent, JobId, MachineView, Outcome, Phase,
-            Platform,
+            Action, Commit, CommitSha, FdaStatus, Generation, HostInfo, JobEvent, JobId,
+            MachineView, Outcome, Phase, Platform, Timestamp, Vitals,
         },
         proto::Role,
     },
@@ -23,6 +23,7 @@ use crate::{
     },
     engine::{Engine, EngineHandle, Host, SystemFacts},
     job::JobDir,
+    nix::GitCache,
     server::CoeusServer,
 };
 
@@ -37,7 +38,20 @@ pub struct FakeHost {
     spawned: Mutex<Vec<JobId>>,
     /// runners die before taking their job
     stillborn: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    clones: GitCache,
 }
+
+/// how hard every fake machine works
+pub const VITALS: Vitals = Vitals {
+    at: Timestamp(1_795_000_000_000),
+    cpu: 0.25,
+    cores: 8,
+    memory_used: 6 << 30,
+    memory_total: 16 << 30,
+    disk_used: 120 << 30,
+    disk_total: 500 << 30,
+    booted_at: Timestamp(1_794_000_000_000),
+};
 
 impl Host for FakeHost {
     fn info(&self) -> &HostInfo {
@@ -54,6 +68,14 @@ impl Host for FakeHost {
 
     async fn generations(&self) -> Result<Vec<Generation>> {
         Ok(Vec::new())
+    }
+
+    async fn vitals(&self) -> Result<Vitals> {
+        Ok(VITALS)
+    }
+
+    async fn commits(&self, rev: CommitSha, limit: usize) -> Result<Vec<Commit>> {
+        self.clones.log(rev, limit).await
     }
 
     async fn spawn_runner(&self, dir: &JobDir) -> Result<()> {
@@ -125,6 +147,24 @@ impl Harness {
         Self::start_with(state, std::sync::Arc::new(Notify::new())).await
     }
 
+    /// an engine on a machine whose daemon reports itself as `version`
+    pub async fn versioned(state: tempfile::TempDir, version: &str) -> Self {
+        Self::launch(
+            state,
+            std::sync::Arc::default(),
+            "git+https://example.com/nix".into(),
+            None,
+            None,
+            version,
+        )
+        .await
+    }
+
+    /// where nix would keep its git clones on the fake machine
+    pub fn clones(&self) -> std::path::PathBuf {
+        self.state.path().join("gitv3")
+    }
+
     /// an engine whose runners share `release` with an earlier engine's, as
     /// detached runners outlive the daemon that started them
     pub async fn start_with(state: tempfile::TempDir, release: std::sync::Arc<Notify>) -> Self {
@@ -134,6 +174,7 @@ impl Harness {
             "git+https://example.com/nix".into(),
             None,
             None,
+            "test",
         )
         .await
     }
@@ -146,6 +187,7 @@ impl Harness {
             "git+https://example.com/nix".into(),
             None,
             Some(push),
+            "test",
         )
         .await
     }
@@ -156,7 +198,15 @@ impl Harness {
         flake: String,
         follow: FollowSettings,
     ) -> Self {
-        Self::launch(state, std::sync::Arc::default(), flake, Some(follow), None).await
+        Self::launch(
+            state,
+            std::sync::Arc::default(),
+            flake,
+            Some(follow),
+            None,
+            "test",
+        )
+        .await
     }
 
     async fn launch(
@@ -165,6 +215,7 @@ impl Harness {
         flake: String,
         follow: Option<FollowSettings>,
         push: Option<PushSettings>,
+        version: &str,
     ) -> Self {
         let outcome = Arc::new(Mutex::new(Outcome::Succeeded));
         let stillborn = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -173,12 +224,13 @@ impl Harness {
                 hostname: "lab".parse().unwrap(),
                 platform: Platform::NixOs,
                 system: "x86_64-linux".into(),
-                version: "test".into(),
+                version: version.into(),
             },
             release: release.clone(),
             outcome: outcome.clone(),
             spawned: Mutex::default(),
             stillborn: stillborn.clone(),
+            clones: GitCache::at([state.path().join("gitv3")]),
         };
 
         let settings = DaemonSettings {
