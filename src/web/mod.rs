@@ -4,12 +4,13 @@
 //! [derive] builds them from the domain, which stays the only source of truth.
 //!
 //! `coeus web` keeps one live copy of the fleet ([fleet]), streams it to
-//! browsers ([stream]) with job logs ([logs]) and what they tell ([jobs]),
-//! and serves the built web app beside them ([site]), from the real fleet or a
-//! simulated one ([fixture]). while the host can serve ([ready]) it connects
-//! to the cloudflare tunnel that brings visitors to it ([connector]).
-//! browsers sign in ([signin]), and order things if the owner lets them
-//! ([control], [orders]), on the tailnet alone.
+//! browsers ([stream]) with job logs ([logs]), each read once ([jobs]), written
+//! for people ([transcript]) and summed up ([report]), and serves the built web
+//! app beside them ([site]), from the real fleet or a simulated one
+//! ([fixture]). while the host can serve ([ready]) it connects to the
+//! cloudflare tunnel that brings visitors to it ([connector]). browsers sign
+//! in ([signin]), and order things if the owner lets them ([control],
+//! [orders]), on the tailnet alone.
 
 pub mod connector;
 pub mod control;

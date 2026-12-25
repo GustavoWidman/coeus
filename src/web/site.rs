@@ -9,20 +9,21 @@ use std::{
 
 use axum::{
     Json, Router,
-    extract::{FromRequestParts, OriginalUri, Path as Segments, Request, State},
+    extract::{FromRequestParts, OriginalUri, Path as Segments, Query, Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header, request::Parts},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::get,
 };
 use log::warn;
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch};
 use tower_http::services::{ServeDir, ServeFile};
 
 use super::{
     fleet::{Aggregator, FleetState, Input},
-    jobs::Jobs,
+    jobs::{Jobs, Loss, Reading},
     logs,
     push::Push,
     session::Sessions,
@@ -69,7 +70,6 @@ pub struct Site {
 struct App {
     fleet: watch::Receiver<Arc<FleetState>>,
     hosts: Vec<Hostname>,
-    source: Source,
     jobs: Arc<Jobs>,
     build: String,
     served_by: Hostname,
@@ -84,7 +84,7 @@ impl Site {
     /// starts the aggregator over `hosts` and builds the site around it.
     /// views and links reach it through [Site::inputs]
     pub fn start(hosts: Vec<Hostname>, source: Source, settings: Settings) -> Self {
-        let jobs = Jobs::new(source.clone());
+        let jobs = Jobs::new(source);
         let aggregator = Aggregator::new(&hosts, jobs.clone());
         let (published, fleet) = watch::channel(Arc::new(aggregator.state().clone()));
         let (inputs, received) = mpsc::channel(256);
@@ -94,7 +94,6 @@ impl Site {
         let app = Arc::new(App {
             fleet: fleet.clone(),
             hosts,
-            source,
             jobs: jobs.clone(),
             build: settings.web_dir.as_deref().map_or_else(String::new, build),
             served_by: settings.served_by,
@@ -107,7 +106,9 @@ impl Site {
             .route("/hello", get(hello))
             .route("/stream", get(fleet_stream))
             .route("/push", get(push))
+            .route("/machines/{host}/jobs/{id}", get(report))
             .route("/machines/{host}/jobs/{id}/log", get(log))
+            .route("/machines/{host}/jobs/{id}/log/live", get(live_log))
             .route("/machines/{host}/jobs/{id}/diff", get(diff))
             .fallback(|_: Signed| async { StatusCode::NOT_FOUND });
         let mut router = Router::new().nest("/api", api);
@@ -203,7 +204,8 @@ async fn fleet_stream(signed: Signed, State(app): State<Shared>, headers: Header
         viewer: signed.viewer,
     };
     let body = stream::fleet(app.fleet.clone(), resume, masthead);
-    events(stream::expiring(body, signed.expires, &FleetEvent::Expired))
+    let body = stream::expiring(body, signed.expires, &FleetEvent::Expired);
+    events(body)
 }
 
 async fn push(_: Signed, State(app): State<Shared>) -> Response {
@@ -223,22 +225,53 @@ async fn push(_: Signed, State(app): State<Shared>) -> Response {
     }
 }
 
+/// where in a log to start
+#[derive(Deserialize)]
+struct From {
+    #[serde(default)]
+    from: u64,
+}
+
+async fn report(
+    _: Signed,
+    State(app): State<Shared>,
+    Segments((host, job)): Segments<(String, u64)>,
+) -> Response {
+    match app.reading(&host, job).await {
+        Ok(reading) => Json(reading.report()).into_response(),
+        Err(refusal) => refusal.into_response(),
+    }
+}
+
 async fn log(
+    _: Signed,
+    State(app): State<Shared>,
+    Segments((host, job)): Segments<(String, u64)>,
+    Query(From { from }): Query<From>,
+) -> Response {
+    match app.reading(&host, job).await {
+        Ok(reading) => Json(reading.page(from)).into_response(),
+        Err(refusal) => refusal.into_response(),
+    }
+}
+
+async fn live_log(
     signed: Signed,
     State(app): State<Shared>,
     Segments((host, job)): Segments<(String, u64)>,
+    Query(From { from }): Query<From>,
     headers: HeaderMap,
 ) -> Response {
-    let Some(host) = app.machine(&host) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
     let from = last_event_id(&headers)
         .and_then(|id| id.parse().ok())
-        .unwrap_or(0);
-
-    match logs::follow(&app.source, &host, job, from).await {
-        Ok(body) => events(stream::expiring(body, signed.expires, &LogEvent::Expired)),
-        Err(error) => (StatusCode::BAD_GATEWAY, format!("{error:#}")).into_response(),
+        .unwrap_or(from);
+    match app.reading(&host, job).await {
+        Ok(reading) => {
+            let body = logs::follow(reading, from);
+            let body = stream::expiring(body, signed.expires, &LogEvent::Expired);
+            events(body)
+        }
+        Err(refusal) => refusal.into_response(),
     }
 }
 
@@ -247,21 +280,16 @@ async fn diff(
     State(app): State<Shared>,
     Segments((host, job)): Segments<(String, u64)>,
 ) -> Response {
-    let Some(host) = app.machine(&host) else {
-        return StatusCode::NOT_FOUND.into_response();
+    let reading = match app.reading(&host, job).await {
+        Ok(reading) => reading,
+        Err(refusal) => return refusal.into_response(),
     };
-
-    match app.jobs.open(&host, job).await {
-        Ok(reading) => match reading.diff() {
-            Some(diff) => Json(DiffView::from(diff)).into_response(),
-            None => (
-                StatusCode::NOT_FOUND,
-                format!("job {job} changed no packages"),
-            )
-                .into_response(),
-        },
-        Err(error) => (StatusCode::BAD_GATEWAY, format!("{error:#}")).into_response(),
-    }
+    let why = match (reading.diff(), reading.is_ended()) {
+        (Some(diff), _) => return Json(DiffView::from(diff)).into_response(),
+        (None, true) => format!("job {job} changed no packages"),
+        (None, false) => format!("job {job} has yet to tell what it changes"),
+    };
+    (StatusCode::NOT_FOUND, why).into_response()
 }
 
 impl App {
@@ -270,6 +298,24 @@ impl App {
             .iter()
             .find(|host| host.as_str() == name)
             .cloned()
+    }
+
+    /// job `job`'s log on the machine called `host`, or the answer for one
+    /// that cannot be read
+    async fn reading(&self, host: &str, job: u64) -> Result<Arc<Reading>, (StatusCode, String)> {
+        let host = self.machine(host).ok_or_else(|| {
+            (
+                StatusCode::NOT_FOUND,
+                format!("no machine is called {host}"),
+            )
+        })?;
+        self.jobs.open(&host, job).await.map_err(|loss| {
+            let status = match loss {
+                Loss::Unknown { .. } => StatusCode::NOT_FOUND,
+                Loss::Unreachable(_) => StatusCode::BAD_GATEWAY,
+            };
+            (status, loss.to_string())
+        })
     }
 }
 
