@@ -165,14 +165,21 @@ export class View {
 		return Math.min(lo, lines.length - 1);
 	}
 
-	/** to a line, which stays picked out */
+	/** to a line, which stays picked out, with whatever hides it put away */
 	pick(line: number | null, move = false) {
 		this.picked = line;
 		mark(line);
-		if (line !== null && move) {
-			this.pinned = false;
-			this.to(line);
+		if (line === null) return;
+		const { shown, lines } = this.listing;
+		const hidden = shown[this.listing.placeOf(line)] !== line;
+		if (hidden) {
+			const details = this.show.details || lines[line].detail;
+			this.set({ from: null, details, folded: new Set() });
 		}
+		if (!move) return;
+		this.pinned = false;
+		if (hidden) void tick().then(() => this.to(line));
+		else this.to(line);
 	}
 
 	set(show: Partial<Show>) {
