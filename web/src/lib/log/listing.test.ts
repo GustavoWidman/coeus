@@ -103,6 +103,18 @@ describe('Listing', () => {
 		expect(l.errors).toEqual([6, 7]);
 	});
 
+	test('what one program says went wrong counts once, however many lines it takes', () => {
+		const l = new Listing(shape);
+		l.add([
+			line('error: builder failed', { kind: 'error' }),
+			line('last 25 lines:', { kind: 'error' }),
+			line('make: *** [all] Error 1', { kind: 'error', from: 'hugo-0.140' }),
+			line('retrying'),
+			line('error: builder failed', { kind: 'error' })
+		]);
+		expect(l.errors).toEqual([0, 2, 4]);
+	});
+
 	test('finds where a line stands, or would', () => {
 		expect(list().placeOf(4)).toBe(3);
 		expect(list().placeOf(3)).toBe(3);
