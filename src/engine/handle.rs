@@ -108,7 +108,7 @@ impl<H: Host> EngineHandle<H> {
 
     /// finished and running jobs, newest first
     pub async fn history(&self, limit: usize) -> Result<Vec<JobSummary>> {
-        let mut jobs = Vec::with_capacity(limit);
+        let mut jobs = Vec::new();
         for id in self.store.list()?.into_iter().rev().take(limit) {
             if let Ok(view) = self.store.dir(id).view().await {
                 jobs.push(view.summary);
