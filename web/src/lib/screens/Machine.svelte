@@ -311,10 +311,6 @@
 		margin-top: 24px;
 	}
 
-	.dial {
-		container: dial / inline-size;
-	}
-
 	.what {
 		font-weight: 500;
 		text-wrap: pretty;
