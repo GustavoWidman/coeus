@@ -7,7 +7,8 @@ import type {
 	Ms,
 	Verdict
 } from '#lib/wire/types.ts';
-import { read, state as jobState, usual, type Reading, type State } from './job.ts';
+import { ago, clock, names, plural } from './format.ts';
+import { read, stateOf, usual, type Reading, type State } from './job.ts';
 import { past } from './machine.ts';
 import { changes } from './source.ts';
 
@@ -42,8 +43,10 @@ export interface Standing {
 	/** the machine whose job runs, the one that needs longest first */
 	running: { row: DeploymentRow; reading: Reading }[];
 	elapsed: Ms;
+	started: Ms;
 	ended: Ms | null;
-	left: Ms | null;
+	/** the reading of the machine that needs longest, which the whole waits for */
+	slowest: Reading | null;
 }
 
 export type Find = (host: string) => { card?: MachineCard; progress?: LiveProgress };
@@ -57,7 +60,7 @@ export function standing(d: DeploymentView, find: Find, now: Ms): Standing {
 	const running = ordered.flatMap((row) => {
 		const { card, progress } = find(row.host);
 		const job = row.job;
-		if (!job || jobState(job) !== 'running') return [];
+		if (!job || stateOf(job) !== 'running') return [];
 		const reading = read(job, progress, usual(card?.state ? past(card.state) : []), now);
 		return reading ? [{ row, reading }] : [];
 	});
@@ -76,8 +79,9 @@ export function standing(d: DeploymentView, find: Find, now: Ms): Standing {
 		failed,
 		running,
 		elapsed: Math.max(0, (ended ?? now) - from),
+		started: from,
 		ended,
-		left: running.length ? running[0].reading.left : null
+		slowest: running[0]?.reading ?? null
 	};
 }
 
@@ -93,8 +97,32 @@ export const newest = (all: readonly DeploymentView[]) => all.find((d) => change
 
 /** the result of a deployment in a few words: `wave 3 of 3`, `1 of 6 failed` */
 export function result(d: DeploymentView, s: Standing): string {
-	if (s.live) return d.waves.length > 1 ? `running, wave ${s.wave} of ${d.waves.length}` : 'running';
+	if (s.live)
+		return d.waves.length > 1 ? `running, wave ${s.wave} of ${d.waves.length}` : 'running';
 	if (s.failed.length && s.ordered.length > 1)
 		return `${s.failed.length} of ${s.ordered.length} ${s.state}`;
 	return s.state;
+}
+
+/** where a deployment is or how it went, around the one clock a line of it shows */
+export function story(
+	d: DeploymentView,
+	s: Standing,
+	now: Ms
+): { before: string; clock: string; after: string } {
+	const took = clock(s.elapsed);
+	if (s.live) {
+		const on = names(s.running.map((r) => r.row.host).sort());
+		const wave = d.waves.length > 1 ? `, wave ${s.wave} of ${d.waves.length}` : '';
+		return { before: 'running for ', clock: took, after: `${on && `, now on ${on}`}${wave}` };
+	}
+	const when = s.ended === null ? '' : ` ${ago(s.ended, now)}`;
+	const all = plural(s.ordered.length, 'machine');
+	const on =
+		s.failed.length && s.ordered.length > 1
+			? `${s.failed.length} of ${all}`
+			: s.ordered.length > 1
+				? all
+				: names(s.ordered.map((r) => r.host));
+	return { before: `${s.state} on ${on}${when}, after `, clock: took, after: '' };
 }

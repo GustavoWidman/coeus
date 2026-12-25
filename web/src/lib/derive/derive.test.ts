@@ -13,12 +13,16 @@ import {
 	T
 } from '#lib/test/cards.ts';
 import type { MachineCard, OutcomeView } from '#lib/wire/types.ts';
-import { result, standing, type Find } from './deployment.ts';
-import { doing, eta, overall, read, state, TYPICAL, usual, went } from './job.ts';
+import { result, standing, story, type Find } from './deployment.ts';
+import { course, doing, eta, overall, read, stateOf, TYPICAL, usual, went } from './job.ts';
 import { behind, broken, status } from './machine.ts';
 import { kind, title } from './source.ts';
 
-const failed: OutcomeView = { kind: 'failed', phase: 'building', message: 'zfs-kernel failed to build' };
+const failed: OutcomeView = {
+	kind: 'failed',
+	phase: 'building',
+	message: 'zfs-kernel failed to build'
+};
 const s = 1_000;
 
 describe('job', () => {
@@ -43,7 +47,7 @@ describe('job', () => {
 		expect(r.within).toBeCloseTo(0.5);
 		expect(r.left).toBeCloseTo(60 * s + TYPICAL.activating + TYPICAL.verifying);
 		expect(doing(r)).toBe('building 15 of 30');
-		expect(overall(r, TYPICAL)).toBeGreaterThan(0.4);
+		expect(overall(building, r, TYPICAL)).toBeGreaterThan(0.4);
 	});
 
 	test('without numbers a phase goes by the clock, and never claims to be over', () => {
@@ -61,19 +65,37 @@ describe('job', () => {
 		[{ kind: 'succeeded' }, 'done', 'done in 1:00'],
 		[{ kind: 'up_to_date' }, 'done', 'nothing to change'],
 		[failed, 'failed', 'failed while building'],
-		[{ ...failed, kind: 'rolled_back', phase: 'verifying' }, 'rolled back', 'rolled back after verifying'],
+		[
+			{ ...failed, kind: 'rolled_back', phase: 'verifying' },
+			'rolled back',
+			'rolled back after verifying'
+		],
 		[{ kind: 'superseded', by: 62 }, 'superseded', 'replaced by a newer job'],
 		[{ kind: 'cancelled' }, 'cancelled', 'cancelled']
 	] as [OutcomeView, string, string][])('%o', (outcome, is, line) => {
 		const j = finished(1, outcome, T);
-		expect(state(j)).toBe(is);
+		expect(stateOf(j)).toBe(is);
 		expect(went(j, T)).toBe(line);
 	});
 
 	test('time left is as coarse as an estimate deserves', () => {
-		expect(eta(200 * s)).toBe('about 3 min left');
-		expect(eta(62 * s)).toBe('about 1 min left');
-		expect(eta(9 * s)).toBe('less than a minute left');
+		const of = (left: number, late = false) => eta({ left, late });
+		expect(of(200 * s)).toBe('about 3 min left');
+		expect(of(62 * s)).toBe('about 1 min left');
+		expect(of(9 * s)).toBe('under a minute left');
+		expect(of(9 * s, true)).toBe('longer than usual');
+	});
+
+	test('goes through the phases its source and action need', () => {
+		const phases = ['preparing', 'fetching', 'evaluating', 'building', 'activating', 'verifying'];
+		expect(course(job())).toEqual(phases);
+		expect(course(job({ action: 'build' }))).toEqual(phases.slice(0, 4));
+		expect(course(job({ action: 'boot' }))).toEqual(phases.slice(0, 5));
+		expect(course(job({ source: { kind: 'generation', number: 3 } }))).toEqual([
+			'preparing',
+			'activating',
+			'verifying'
+		]);
 	});
 });
 
@@ -147,6 +169,11 @@ describe('deployment', () => {
 		expect(got.elapsed).toBe(160 * s);
 		expect(got.running[0].reading.phase).toBe('building');
 		expect(result(d, got)).toBe('running, wave 2 of 2');
+		expect(story(d, got, T)).toEqual({
+			before: 'running for ',
+			clock: '2:40',
+			after: ', now on lab, wave 2 of 2'
+		});
 	});
 
 	test('a machine that catches up later does not hold it open', () => {
@@ -154,13 +181,15 @@ describe('deployment', () => {
 			settled_at: T - 10 * s,
 			rows: [row('lab'), row('laptop', { wave: null, verdict: 'pending', job: null })]
 		});
-		expect(standing(d, find, T)).toMatchObject({ state: 'done', live: false, left: null });
+		expect(standing(d, find, T)).toMatchObject({ state: 'done', live: false, slowest: null });
 	});
 
 	test('says how many machines failed', () => {
 		const rows = [row('lab'), row('altar', { verdict: 'failed', job: finished(3, failed, T) })];
 		const d = deployment({ settled_at: T, rows });
-		expect(result(d, standing(d, find, T))).toBe('1 of 2 failed');
+		const got = standing(d, find, T);
+		expect(result(d, got)).toBe('1 of 2 failed');
+		expect(story(d, got, T).before).toBe('failed on 1 of 2 machines just now, after ');
 	});
 });
 

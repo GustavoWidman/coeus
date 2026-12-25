@@ -2,9 +2,16 @@
  * How a machine stands. What it runs and how its last job went are two facts: a preview that
  * failed leaves it as fine as it was, and a deploy that failed leaves it on what it ran before.
  */
-import type { JobCard, LiveProgress, MachineCard, MachineState, Ms } from '#lib/wire/types.ts';
+import type {
+	JobCard,
+	LiveProgress,
+	MachineCard,
+	MachineState,
+	Ms,
+	VitalsView
+} from '#lib/wire/types.ts';
 import { ago, span } from './format.ts';
-import { doing, overall, phase, read, state as jobState, usual, type Reading, type State } from './job.ts';
+import { doing, overall, phase, read, stateOf, usual, type Reading, type State } from './job.ts';
 import { changes } from './source.ts';
 
 export interface Status {
@@ -74,14 +81,14 @@ export function status(card: MachineCard, p: LiveProgress | undefined, now: Ms):
 				state: 'running',
 				word: reading.phase,
 				line: doing(reading),
-				share: overall(reading, usually),
+				share: overall(s.running, reading, usually),
 				reading,
 				job: s.running
 			};
 	}
 	if (s.next) return still('waiting', 'waiting', 'starting its job', s.next);
 
-	const went = last && jobState(last);
+	const went = last && stateOf(last);
 	if (last && (went === 'failed' || went === 'rolled back') && late !== 0)
 		return still(
 			went,
@@ -90,10 +97,21 @@ export function status(card: MachineCard, p: LiveProgress | undefined, now: Ms):
 			last
 		);
 	if (s.daemon === 'restarting') return still('done', 'updating', 'updating coeus', last);
-	if (s.follow?.paused) return still('done', 'paused', `stopped following ${s.follow.git_ref}`, last);
+	if (s.follow?.paused)
+		return still('done', 'paused', `stopped following ${s.follow.git_ref}`, last);
 	if (late) return still('behind', lag, lag, last);
 	if (reboots(s)) return still('done', 'reboot', 'waits for a reboot', last);
 	return still('done', '', 'current', last);
+}
+
+/** the shares of a machine that are in use; one asleep is only known to keep what is on its disk */
+export function load(card: MachineCard | undefined, v: VitalsView | undefined) {
+	const awake = card?.link.kind === 'connected';
+	return {
+		cpu: awake ? v?.cpu : undefined,
+		memory: awake && v ? v.memory_used / v.memory_total : undefined,
+		disk: v && v.disk_used / v.disk_total
+	};
 }
 
 /** the newest deploy that failed on a machine and still matters */
