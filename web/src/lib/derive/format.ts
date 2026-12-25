@@ -58,6 +58,10 @@ export function day(t: Ms, now: Ms): string {
 		.toLowerCase();
 }
 
+/** when something was, as short as still says it: `16:07`, `yesterday at 16:07` */
+export const moment = (t: Ms, now: Ms) =>
+	midnight(t) === midnight(now) ? time(t) : `${day(t, now)} at ${time(t)}`;
+
 /** a change in size, with its sign: `+6.1 MiB`, `−1.2 GiB` */
 export function delta(bytes: number): string {
 	const mib = Math.abs(bytes) / MiB;

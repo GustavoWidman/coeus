@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { ago, amount, clock, day, delta, names, plain, share, span } from './format.ts';
+import { ago, amount, clock, day, delta, moment, names, plain, share, span } from './format.ts';
 
 const T = new Date(2026, 11, 25, 16, 7).getTime();
 const min = 60_000;
@@ -30,6 +30,11 @@ describe('ago', () => {
 		[5 * 24 * h, '5 days ago'],
 		[10 * 24 * h, '15 december']
 	])('%d before now', (d, want) => expect(ago(T - d, T)).toBe(want));
+});
+
+test('a moment of another day says which', () => {
+	expect(moment(T, T + min)).toBe('16:07');
+	expect(moment(T - 22 * h, T)).toBe('yesterday at 18:07');
 });
 
 test('days are told by the calendar, not by hours passed', () => {

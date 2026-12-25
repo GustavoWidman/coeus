@@ -12,11 +12,7 @@
 
 	let { d, long = false }: { d: DeploymentView; long?: boolean } = $props();
 
-	const find = (host: string) => ({
-		card: fleet.machine(host),
-		progress: fleet.progress[host as keyof typeof fleet.progress]
-	});
-	const s = $derived(standing(d, find, now.ms));
+	const s = $derived(standing(d, fleet.look, now.ms));
 	const share = $derived(s.slowest ? s.elapsed / (s.elapsed + s.slowest.left) : 0);
 	const what = $derived(kind(d.action, d.source));
 	const bad = $derived(s.state === 'failed' && !s.live);
@@ -30,7 +26,7 @@
 		<span class="sub">
 			{#if !long && what !== 'deploy'}{what},{/if}
 			<span class:bad class:run={s.state === 'running'}>{result(d, s)}</span>
-			{#if !s.live && !long && s.elapsed}<span>in {clock(s.elapsed)}</span>{/if}
+			{#if s.ended !== null && !long && s.elapsed}<span>in {clock(s.elapsed)}</span>{/if}
 			{#if why && long}<span class="why">{why}</span>{/if}
 		</span>
 	</span>
@@ -38,7 +34,9 @@
 		<span class="desk sub line"><span class="mono">{also(d.source, fleet.commits)}</span></span>
 		<span class="desk sub by">{what} by {by(d.origin)}</span>
 		<span class="desk sub end">{plural(s.ordered.length, 'machine')}</span>
-		<span class="desk sub end">{s.elapsed ? clock(s.elapsed) : ''}</span>
+		<span class="desk sub end">
+			{s.elapsed && (s.live || s.ended !== null) ? clock(s.elapsed) : ''}
+		</span>
 	{/if}
 	<span class="sub end">{long ? time(d.ordered_at) : ago(d.ordered_at, now.ms)}</span>
 </a>

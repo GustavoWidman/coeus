@@ -22,7 +22,7 @@ import type {
 import { telling } from './builds.ts';
 import { foremost, result, standing, story, type Find } from './deployment.ts';
 import { course, doing, eta, overall, read, stateOf, TYPICAL, usual, went } from './job.ts';
-import { behind, broken, status } from './machine.ts';
+import { behind, broken, status, unheard } from './machine.ts';
 import { kind, runs, title } from './source.ts';
 
 const failed: OutcomeView = {
@@ -241,6 +241,40 @@ describe('deployment', () => {
 		});
 		expect(standing(d, find, T).ended).toBe(ran.finished_at);
 		expect(standing(d, find, T).elapsed).toBe(ran.finished_at! - ran.started_at!);
+	});
+
+	describe('whose machine went out of reach in the middle of its job', () => {
+		const since = T - 40 * s;
+		const link = { kind: 'unreachable', since, reason: { kind: 'failed', detail: '' } } as const;
+		const away: Find = (name) => {
+			const known = card(name, { running: run });
+			return name === 'lab' ? { card: { ...known, link } } : { card: known, progress: progress() };
+		};
+		const lab = row('lab', { verdict: 'running', job: run });
+
+		test('claims no progress, and gives way to one that does', () => {
+			const d = deployment({ rows: [lab] });
+			const got = standing(d, away, T);
+			expect(got).toMatchObject({ state: 'unreachable', live: false, ended: null, slowest: null });
+			expect(got.elapsed).toBe(60 * s);
+			expect(result(d, got)).toBe('unreachable');
+			expect(story(d, got, T).before).toBe('lost touch with lab just now');
+			const under = deployment({ rows: [row('altar', { verdict: 'running', job: run })] });
+			expect(foremost([d, under], (d) => standing(d, away, T))).toBe(under);
+		});
+
+		test('still runs where another machine is at it', () => {
+			const altar = row('altar', { verdict: 'running', job: run });
+			const got = standing(deployment({ rows: [lab, altar] }), away, T);
+			expect(got).toMatchObject({ state: 'running', live: true });
+			expect(got.running.map((r) => r.row.host)).toEqual(['altar']);
+		});
+
+		test('knows since when nobody heard, until the job is over', () => {
+			expect(unheard(away('lab').card, run)).toBe(since);
+			expect(unheard(away('lab').card, finished(61, failed, T))).toBeNull();
+			expect(unheard(away('altar').card, run)).toBeNull();
+		});
 	});
 
 	test('says how many machines failed', () => {

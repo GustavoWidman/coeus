@@ -38,7 +38,7 @@
 
 	function last(card: MachineCard) {
 		const job = card.state?.last_deploy;
-		if (!job) return 'nothing deployed yet';
+		if (!job) return card.state ? 'nothing deployed yet' : '';
 		const when = job.finished_at === null ? '' : `, ${ago(job.finished_at, now.ms)}`;
 		return `${stateOf(job) === 'done' && elapsed(job, 0) < 1000 ? 'done' : went(job, now.ms)}${when}`;
 	}

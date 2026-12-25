@@ -6,7 +6,7 @@
 	import type { Snippet } from 'svelte';
 	import { ago, clock } from '#lib/derive/format.ts';
 	import { read, stateOf, TYPICAL, usual } from '#lib/derive/job.ts';
-	import { past } from '#lib/derive/machine.ts';
+	import { past, unheard } from '#lib/derive/machine.ts';
 	import { verdict, worked, type Standing } from '#lib/derive/deployment.ts';
 	import Glyph from '#lib/dial/Glyph.svelte';
 	import { href } from '#lib/nav/routes.ts';
@@ -52,12 +52,14 @@
 			const inside = worked(job) && job.started_at < axis.to && row.wave !== null;
 			const card = fleet.machine(row.host);
 			const usually = card?.state ? usual(past(card.state)) : TYPICAL;
-			const reading = job && read(job, fleet.progress[row.host], usually, now);
+			const since = unheard(card, job);
+			const reading = job && !since ? read(job, fleet.progress[row.host], usually, now) : null;
+			const is = since && inside ? 'unreachable' : verdict(row);
 			return {
 				row,
-				mark: inside || verdict(row) === 'done' ? verdict(row) : asleep(row) ? 'asleep' : 'waiting',
+				mark: inside || is === 'done' ? is : asleep(row) ? 'asleep' : 'waiting',
 				share: reading?.within ?? 0,
-				bars: job && inside ? segments(job, reading, usually, now) : [],
+				bars: job && inside ? segments(job, reading, usually, since ?? now) : [],
 				says: inside ? '' : why(row)
 			};
 		})

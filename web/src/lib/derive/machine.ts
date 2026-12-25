@@ -51,6 +51,12 @@ export function behind(s: MachineState | null): number | null {
 	return null;
 }
 
+/** since when nobody has heard how a job goes, if its machine went out of reach in the middle */
+export const unheard = (card: MachineCard | undefined, job: JobCard | null): Ms | null =>
+	job && job.state.kind !== 'finished' && card?.link.kind === 'unreachable'
+		? card.link.since
+		: null;
+
 /** a new kernel or a deploy meant for the next boot waits for one */
 export const reboots = (s: MachineState | null) => !!s && (s.reboot_required || s.pending_boot);
 
