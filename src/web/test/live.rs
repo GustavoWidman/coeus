@@ -23,6 +23,7 @@ use crate::{
 
 struct Live {
     harness: Harness,
+    source: Source,
     site: Site,
     endpoint: Endpoint,
     key: Key,
@@ -72,6 +73,7 @@ impl Live {
 
         Self {
             harness,
+            source,
             site,
             endpoint: Endpoint {
                 host: "127.0.0.1".into(),
@@ -209,4 +211,22 @@ async fn a_job_that_wrote_no_diff_has_none_to_serve() {
 
     let response = get(&live.site.router, "/api/machines/lab/jobs/9/log", &[]).await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_daemon_tells_the_read_only_key_its_past() {
+    let live = Live::start().await;
+    live.order().await;
+    live.harness.release.notify_one();
+    live.harness
+        .until(|view| view.recent.iter().any(|job| job.id.0 == 1))
+        .await;
+
+    let lab = "lab".parse().unwrap();
+    let jobs = live.source.history(&lab, 500).await.unwrap();
+    assert_eq!(jobs.iter().map(|job| job.id.0).collect::<Vec<_>>(), [1]);
+
+    let response = get(&live.site.router, "/api/machines/lab/generations", &[]).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(body(response).await, r#"{"generations":[]}"#);
 }
