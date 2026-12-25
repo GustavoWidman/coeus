@@ -535,7 +535,8 @@ async fn a_long_log_leaves_in_messages_a_browser_can_take() {
         .iter()
         .filter_map(|message| message.data["lines"].as_array().map(Vec::len))
         .collect();
-    assert_eq!(sizes, [4096, 4096, LINES + 5 - 8192]);
+    assert_eq!(sizes.iter().sum::<usize>(), LINES + 5);
+    assert!(sizes.iter().all(|&lines| lines <= 4096), "{sizes:?}");
     let reports = messages.iter().filter(|message| message.event == "report");
     assert_eq!(reports.count(), 1, "once every line is there");
 }

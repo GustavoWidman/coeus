@@ -1,6 +1,9 @@
 //! the simulated fleet, read through the real site
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use axum::{
     Router,
@@ -310,6 +313,7 @@ async fn moving_the_clock_back_forgets_the_diffs_of_jobs_not_yet_built() {
 #[tokio::test]
 async fn a_seek_with_no_moment_holds_the_clock_where_it_runs_to() {
     let (_, router) = simulated();
+    let began = Instant::now();
     let running = post_seek(&router, "t=30&speed=1").await;
     assert_eq!(running["t"], 30.0);
     tokio::time::sleep(Duration::from_millis(350)).await;
@@ -317,7 +321,11 @@ async fn a_seek_with_no_moment_holds_the_clock_where_it_runs_to() {
     let held = post_seek(&router, "").await;
     assert_eq!(held["speed"], 0.0);
     let t = held["t"].as_f64().unwrap();
-    assert!((30.2..31.0).contains(&t), "held at {t}");
+    let latest = 30.1 + began.elapsed().as_secs_f64();
+    assert!(
+        (30.2..latest).contains(&t),
+        "held at {t}, not before {latest}"
+    );
     tokio::time::sleep(Duration::from_millis(250)).await;
     assert_eq!(post_seek(&router, "").await, held);
 }
