@@ -1,7 +1,10 @@
 //! a fake machine and an engine around it, for tests across modules
 
 use std::{
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
     time::Duration,
 };
 
@@ -36,6 +39,10 @@ pub struct FakeHost {
     release: std::sync::Arc<Notify>,
     outcome: Arc<Mutex<Outcome>>,
     spawned: Mutex<Vec<JobId>>,
+    /// how far runners get before they wait for their release
+    phase: Arc<Mutex<Phase>>,
+    generations: Arc<Mutex<Vec<Generation>>>,
+    reboots: Arc<AtomicUsize>,
     /// runners die before taking their job
     stillborn: std::sync::Arc<std::sync::atomic::AtomicBool>,
     clones: GitCache,
@@ -67,7 +74,7 @@ impl Host for FakeHost {
     }
 
     async fn generations(&self) -> Result<Vec<Generation>> {
-        Ok(Vec::new())
+        Ok(self.generations.lock().unwrap().clone())
     }
 
     async fn vitals(&self) -> Result<Vitals> {
@@ -86,6 +93,7 @@ impl Host for FakeHost {
         let dir = dir.clone();
         let release = self.release.clone();
         let outcome = self.outcome.clone();
+        let phase = *self.phase.lock().unwrap();
 
         let (taken, ready) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
@@ -105,6 +113,9 @@ impl Host for FakeHost {
                     toplevel: TOPLEVEL.parse().unwrap(),
                 })
                 .unwrap();
+            if phase != Phase::Building {
+                writer.event(JobEvent::Phase(phase)).unwrap();
+            }
             release.notified().await;
 
             let outcome = dir
@@ -126,6 +137,7 @@ impl Host for FakeHost {
     }
 
     async fn reboot(&self) -> Result<()> {
+        self.reboots.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 }
@@ -136,6 +148,12 @@ pub struct Harness {
     pub stillborn: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// how the runners finish when nobody asked them to stop
     pub outcome: Arc<Mutex<Outcome>>,
+    /// the phase the next runners stop in until released
+    pub phase: Arc<Mutex<Phase>>,
+    /// the machine's generations
+    pub generations: Arc<Mutex<Vec<Generation>>>,
+    /// how often the machine was rebooted
+    pub reboots: Arc<AtomicUsize>,
     pub state: tempfile::TempDir,
     /// cancelled when the engine wants coeusd to exit into a newer version
     pub restart: CancellationToken,
@@ -219,6 +237,9 @@ impl Harness {
     ) -> Self {
         let outcome = Arc::new(Mutex::new(Outcome::Succeeded));
         let stillborn = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let phase = Arc::new(Mutex::new(Phase::Building));
+        let generations = Arc::<Mutex<Vec<Generation>>>::default();
+        let reboots = Arc::<AtomicUsize>::default();
         let host = FakeHost {
             info: HostInfo {
                 hostname: "lab".parse().unwrap(),
@@ -229,6 +250,9 @@ impl Harness {
             release: release.clone(),
             outcome: outcome.clone(),
             spawned: Mutex::default(),
+            phase: phase.clone(),
+            generations: generations.clone(),
+            reboots: reboots.clone(),
             stillborn: stillborn.clone(),
             clones: GitCache::at([state.path().join("gitv3")]),
         };
@@ -257,6 +281,9 @@ impl Harness {
             release,
             stillborn,
             outcome,
+            phase,
+            generations,
+            reboots,
             state,
             restart,
             shutdown,
@@ -356,7 +383,11 @@ impl Served {
     }
 
     pub async fn serve(harness: Harness) -> Self {
-        let key = Key::generate();
+        Self::keyed(harness, Key::generate()).await
+    }
+
+    /// a machine of the fleet whose key is `key`
+    pub async fn keyed(harness: Harness, key: Key) -> Self {
         let read_key = Key::generate();
         let keys = [(Role::Full, key.clone()), (Role::Read, read_key.clone())];
         let server = CoeusServer::bind(
