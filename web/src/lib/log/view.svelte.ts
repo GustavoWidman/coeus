@@ -200,6 +200,7 @@ export class View {
 		const early = line !== null && (!this.el || line >= this.listing.lines.length);
 		this.sought = early ? line : null;
 		if (early) return;
+		if (line !== null && !this.show.details && this.listing.brief(line)) line++;
 		this.picked = line;
 		mark(line);
 		if (line === null) return;
