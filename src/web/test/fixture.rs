@@ -311,6 +311,23 @@ async fn moving_the_clock_back_forgets_the_diffs_of_jobs_not_yet_built() {
 }
 
 #[tokio::test]
+async fn a_machine_asleep_hands_out_no_log() {
+    const LOG: &str = "/api/machines/laptop-mac/jobs/36/log";
+    let (_, fresh) = simulated();
+    seek(&fresh, 10.0).await;
+
+    let (_, router) = simulated();
+    seek(&router, 10.0).await;
+    let refused = get(&router, LOG, &[]).await;
+    assert_eq!(refused.status(), StatusCode::BAD_GATEWAY);
+    assert!(body(refused).await.contains("offline"));
+    agree(&fresh, &router).await;
+
+    seek(&router, 70.0).await;
+    read(&router, LOG).await;
+}
+
+#[tokio::test]
 async fn a_seek_with_no_moment_holds_the_clock_where_it_runs_to() {
     let (_, router) = simulated();
     let began = Instant::now();

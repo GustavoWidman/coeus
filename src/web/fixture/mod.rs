@@ -412,12 +412,15 @@ impl Fixture {
         Ok(clock.world.generations(at))
     }
 
-    /// job `job`'s log on `host` from offset `from`
+    /// job `job`'s log on `host`, which has to be in reach, from offset `from`
     pub fn attach(self: &Arc<Self>, host: &Hostname, job: u64, from: u64) -> Result<Feed> {
         let at = place(host)?;
-        if self.clock.lock().unwrap().world.job(at, job).is_none() {
+        let clock = self.clock.lock().unwrap();
+        clock.reach(at)?;
+        if clock.world.job(at, job).is_none() {
             return Err(eyre!("{host} knows no job {job}"));
         }
+        drop(clock);
         Ok(Feed {
             fixture: self.clone(),
             host: at,

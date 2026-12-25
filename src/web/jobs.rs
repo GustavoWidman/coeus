@@ -27,7 +27,7 @@ use super::{
     view::{JobCard, JobReport, JobStateView, LinkView, LogLine, LogPage, OutcomeView},
 };
 use crate::{
-    client::AttachmentEvent,
+    client::{AttachmentEvent, Unreach},
     common::model::{
         AttachFrame, ClosureDiff, Hostname, JobEvent, JobView, Outcome, Stamped, Timestamp,
     },
@@ -385,10 +385,10 @@ impl Jobs {
             job: *job,
         };
         let lost = |error: Error| match self.source {
-            // the simulated fleet is never out of reach
-            Source::Fixture(_) => unknown(),
+            // all else that goes wrong there is the clock moving back
+            Source::Fixture(_) if !error.is::<Unreach>() => unknown(),
             Source::Live(_) if error.to_string() == NO_SUCH_JOB => unknown(),
-            Source::Live(_) => Loss::Unreachable(format!("{error:#}")),
+            _ => Loss::Unreachable(format!("{error:#}")),
         };
 
         let mut feed = self
@@ -572,7 +572,9 @@ impl Jobs {
 
         loop {
             let wanted = shown(&fleet.borrow_and_update());
-            failed.retain(|_, at| at.elapsed() < RETRY);
+            // what a machine out of reach could not answer is asked again as
+            // soon as it is back
+            failed.retain(|key, at| at.elapsed() < RETRY && wanted.contains(key));
             for key in wanted {
                 if opens.len() == AT_ONCE {
                     break;
