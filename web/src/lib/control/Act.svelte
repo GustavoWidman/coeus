@@ -1,0 +1,228 @@
+<!--
+	A button that gives an order. Everything it may read lies in one cell, so it never changes
+	size, and an order that cannot be taken back has to be held down until it has filled.
+-->
+<script lang="ts">
+	import Glyph from '#lib/dial/Glyph.svelte';
+	import { perform, stage } from './acts.svelte.ts';
+
+	let {
+		act,
+		label,
+		run,
+		pending = 'sending',
+		done = 'sent',
+		hold = false,
+		primary = false,
+		wide = false,
+		disabled = false
+	}: {
+		/** what it does, the same wherever it is offered: `reboot lab` */
+		act: string;
+		label: string;
+		run: () => Promise<string>;
+		pending?: string;
+		done?: string;
+		hold?: boolean;
+		primary?: boolean;
+		wide?: boolean;
+		disabled?: boolean;
+	} = $props();
+
+	const HOLD = 900;
+	/** a press shorter than this was meant as a tap */
+	const TAP = 350;
+	/** a finger that moves this far, in px, scrolls or has changed its mind */
+	const SLIP = 8;
+	// a finger has no pointer to rest on the button and find out
+	const touch = matchMedia('(pointer: coarse)').matches;
+
+	const id = $props.id();
+	let holding = $state(false);
+	let hint = $state(false);
+	let pressed = 0;
+	let from = { x: 0, y: 0 };
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let hinting: ReturnType<typeof setTimeout> | undefined;
+
+	const is = $derived(stage(act));
+	const face = $derived(is === 'idle' && hint && !holding ? 'hint' : is);
+
+	const send = () => perform(act, run);
+
+	function press() {
+		if (holding || disabled || is !== 'idle') return;
+		holding = true;
+		pressed = performance.now();
+		timer = setTimeout(() => {
+			holding = false;
+			hint = false;
+			send();
+		}, HOLD);
+	}
+
+	function release() {
+		if (!holding) return;
+		clearTimeout(timer);
+		holding = false;
+		if (performance.now() - pressed > TAP) return;
+		hint = true;
+		clearTimeout(hinting);
+		hinting = setTimeout(() => (hint = false), 1600);
+	}
+
+	function down(e: PointerEvent) {
+		if (!hold || e.button !== 0) return;
+		(e.currentTarget as Element).setPointerCapture(e.pointerId);
+		from = { x: e.clientX, y: e.clientY };
+		press();
+	}
+
+	function slide(e: PointerEvent) {
+		if (holding && Math.hypot(e.clientX - from.x, e.clientY - from.y) > SLIP) release();
+	}
+
+	let keyed = false;
+	function key(e: KeyboardEvent) {
+		if (!hold || (e.key !== ' ' && e.key !== 'Enter')) return;
+		e.preventDefault();
+		keyed = true;
+		if (e.type === 'keyup') release();
+		else if (!e.repeat) press();
+	}
+
+	function click(e: MouseEvent) {
+		if (!hold) return send();
+		// a screen reader or a switch presses without a pointer or a key: it confirms by pressing twice
+		if (e.detail !== 0 || keyed) return void (keyed = false);
+		if (hint) {
+			hint = false;
+			return send();
+		}
+		hint = true;
+		clearTimeout(hinting);
+		hinting = setTimeout(() => (hint = false), 5000);
+	}
+
+	$effect(() => () => {
+		clearTimeout(timer);
+		clearTimeout(hinting);
+	});
+</script>
+
+{#snippet faces()}
+	<span class="faces">
+		<span class:on={face === 'idle'}>{hold && touch ? `hold to ${label}` : label}</span>
+		{#if hold}<span class:on={face === 'hint'} aria-hidden={face !== 'hint'}>
+				keep holding
+			</span>{/if}
+		<span class:on={face === 'pending'} aria-hidden={face !== 'pending'}>
+			<i class="turn"><Glyph state="running" share={0.3} size={15} /></i>{pending}
+		</span>
+		<span class:on={face === 'done'} aria-hidden={face !== 'done'}>
+			<Glyph state="done" size={15} />{done}
+		</span>
+		<span class:on={face === 'failed'} aria-hidden={face !== 'failed'}>
+			<Glyph state="failed" size={15} />not sent
+		</span>
+	</span>
+{/snippet}
+
+<button
+	class="btn"
+	class:primary
+	class:wide
+	class:hold
+	class:holding
+	data-act={act}
+	{disabled}
+	aria-disabled={is !== 'idle'}
+	aria-describedby={hold ? `${id}-how` : undefined}
+	onclick={click}
+	onpointerdown={down}
+	onpointermove={slide}
+	onpointerup={release}
+	onpointercancel={release}
+	onkeydown={key}
+	onkeyup={key}
+	oncontextmenu={(e) => hold && e.preventDefault()}
+>
+	{@render faces()}
+	{#if hold}<span class="fill" aria-hidden="true">{@render faces()}</span>{/if}
+</button>
+{#if hold}<span id="{id}-how" hidden>hold it down, or press it twice</span>{/if}
+
+<style>
+	.btn {
+		overflow: hidden;
+	}
+
+	.wide {
+		width: 100%;
+	}
+
+	/* a finger may still scroll the page from here */
+	.hold {
+		touch-action: pan-y;
+	}
+
+	.faces {
+		display: grid;
+		place-items: center;
+	}
+
+	.faces > span {
+		grid-area: 1 / 1;
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		opacity: 0;
+		transition: opacity var(--t1) var(--e);
+	}
+
+	.faces > .on {
+		opacity: 1;
+	}
+
+	.btn :global(.glyph) {
+		color: inherit;
+	}
+
+	.turn {
+		display: flex;
+		animation: turn 1s linear infinite;
+	}
+
+	.btn:not([aria-disabled='true']) .turn {
+		animation: none;
+	}
+
+	.fill {
+		position: absolute;
+		inset: 0;
+		display: grid;
+		place-items: center;
+		background: var(--bad);
+		color: var(--on-tint);
+		clip-path: inset(0 100% 0 0);
+		transition: clip-path 200ms var(--e);
+	}
+
+	.holding .fill {
+		clip-path: inset(0);
+		transition: clip-path 900ms linear;
+	}
+
+	@keyframes turn {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+
+	/* holding still has to be seen to work */
+	@media (prefers-reduced-motion: reduce) {
+		.holding .fill {
+			transition: clip-path 900ms steps(4) !important;
+		}
+	}
+</style>

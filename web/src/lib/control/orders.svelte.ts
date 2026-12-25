@@ -1,0 +1,175 @@
+/**
+ * Orders for the machines. The public site takes none: they go to a serving host's tailnet
+ * address, the one that signs devices in, and each is signed over its own words, so nothing
+ * between here and there can change or repeat one.
+ */
+import { b64url, device } from '#lib/auth/device.ts';
+import { ping } from '#lib/auth/signin.ts';
+import { short } from '#lib/derive/format.ts';
+import { parseReply } from '#lib/wire/parse-more.ts';
+import type {
+	ControlAction,
+	ControlOutcome,
+	ControlRequest,
+	ControlSource,
+	DeploymentRow,
+	Hello,
+	Hostname,
+	JobCard,
+	OrderId,
+	SourceView
+} from '#lib/wire/types.ts';
+
+let hello = $state.raw<Hello | null>(null);
+
+/** asks whether the fleet takes orders from the app at all */
+export async function ask() {
+	try {
+		const res = await fetch('/api/hello', { cache: 'no-store' });
+		if (res.ok) hello = await res.json();
+	} catch {}
+}
+
+export const orders = {
+	/** the app offers orders only where they are taken */
+	get on() {
+		return hello?.control ?? false;
+	},
+	/** the answer is in */
+	get known() {
+		return hello !== null;
+	}
+};
+
+/** finding the newest commit of a branch is a git fetch on one of the machines */
+const PATIENCE = 75_000;
+
+const OFF = 'Orders go over the tailnet. Turn on Tailscale and try again.';
+
+/** the address that takes an order now; a simulated fleet takes them where its page is */
+async function door(): Promise<string> {
+	if (!hello) await ask();
+	if (hello?.signin.length === 0) return '';
+	const via = await ping(hello?.signin ?? []);
+	if (!via) throw new Error(OFF);
+	return via;
+}
+
+async function send(
+	request: ControlRequest
+): Promise<{ host: Hostname; outcome: ControlOutcome }[]> {
+	const via = await door();
+	const body = JSON.stringify(request);
+	const digest = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)));
+	const path = `/control?body=${digest}`;
+	const headers = await device.headers('POST', path);
+	let res: Response;
+	try {
+		res = await fetch(via + path, {
+			method: 'POST',
+			headers: { ...headers, 'content-type': 'application/json' },
+			body,
+			cache: 'no-store',
+			signal: AbortSignal.timeout(PATIENCE)
+		});
+	} catch {
+		throw new Error('The order went out and nothing answered. Look before sending it again.');
+	}
+	const text = await res.text();
+	if (!res.ok) {
+		const why = text.split('\n')[0] || `the server answered ${res.status}`;
+		throw new Error(`Not sent: ${why}.`);
+	}
+	return parseReply(text).results;
+}
+
+/** what came of an order on one machine; one that came to nothing is thrown */
+function say(host: string, outcome: ControlOutcome): string {
+	switch (outcome.kind) {
+		case 'started':
+			return `job ${outcome.job} started on ${host}`;
+		case 'queued':
+			return `job ${outcome.job} waits on ${host} behind job ${outcome.behind}`;
+		case 'withdrawn':
+			return `job ${outcome.job} taken off ${host}'s queue`;
+		case 'stopping':
+			return `stopping job ${outcome.job} on ${host}`;
+		case 'too_late':
+			throw new Error(`Job ${outcome.job} already changes ${host}, so it runs to its end.`);
+		case 'nothing':
+			throw new Error(`${host} has nothing to do.`);
+		case 'looked_up':
+			return `${host} catches up with ${short(outcome.rev)}`;
+		case 'rebooting':
+			return `${host} is rebooting`;
+		case 'refused':
+			throw new Error(`${host} refused: ${outcome.detail}`);
+		case 'unreachable':
+			throw new Error(`${host} is out of reach: ${outcome.detail}`);
+	}
+}
+
+/** one line for all of them: the first that failed if any did, or how many took it */
+async function tell(request: ControlRequest): Promise<string> {
+	const results = await send(request);
+	if (results.length === 1) return say(results[0].host, results[0].outcome);
+	const said: string[] = [];
+	const failed: string[] = [];
+	for (const { host, outcome } of results) {
+		try {
+			said.push(say(host, outcome));
+		} catch (error) {
+			failed.push((error as Error).message);
+		}
+	}
+	if (!said.length) throw new Error(failed[0]);
+	const sent = `ordered on ${said.length} of ${results.length} machines`;
+	return failed.length ? `${sent}. ${failed[0]}` : `ordered on ${results.length} machines`;
+}
+
+/** a new order's id, drawn before it is sent so that it can be sent again and stay one order */
+export const draw = () =>
+	[...crypto.getRandomValues(new Uint8Array(8))]
+		.map((b) => b.toString(16).padStart(2, '0'))
+		.join('') as OrderId;
+
+export const reboot = (host: Hostname) => tell({ kind: 'reboot', host });
+export const catchUp = (host: Hostname) => tell({ kind: 'catch_up', host });
+export const cancel = (host: Hostname, job: number) => tell({ kind: 'cancel', host, job });
+
+/** the app cannot send a working tree, which only the machine it is on has */
+export const again = (source: SourceView): ControlSource | null =>
+	source.kind === 'snapshot'
+		? null
+		: source.kind === 'git'
+			? { ...source, kind: 'commit' }
+			: source;
+
+export async function deploy(
+	hosts: Hostname[],
+	source: ControlSource,
+	action: ControlAction,
+	order = draw()
+) {
+	return tell({ kind: 'deploy', order, hosts, source, action });
+}
+
+export const rollback = (host: Hostname, number: number) =>
+	deploy([host], { kind: 'generation', number }, 'switch');
+
+/** the same job once more */
+export const retry = (host: Hostname, job: JobCard) => {
+	const source = again(job.source);
+	if (!source) return Promise.reject(new Error('Only the machine it came from can send it again.'));
+	return deploy([host], source, job.action);
+};
+
+/** stops whatever a deployment still has to do */
+export async function cancelAll(rows: DeploymentRow[]) {
+	const open = rows.filter((r) => r.wave !== null && r.job && r.job.state.kind !== 'finished');
+	if (!open.length) throw new Error('There is nothing left to cancel.');
+	const said = await Promise.allSettled(open.map((r) => cancel(r.host, r.job!.id)));
+	const ok = said.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
+	if (!ok.length) throw (said[0] as PromiseRejectedResult).reason;
+	return ok.length === 1 ? ok[0] : `stopping ${ok.length} jobs`;
+}
