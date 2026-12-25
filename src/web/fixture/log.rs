@@ -1,5 +1,5 @@
 //! a simulated job's log, written as a runner writes one: coeus's own
-//! events beside nix's internal JSON
+//! events beside the internal JSON nix logs with
 
 use serde_json::json;
 
@@ -13,7 +13,26 @@ pub struct Log {
     activity: u64,
 }
 
-pub const CACHE: &str = "https://cache.nixos.org";
+/// what nix says it is doing, numbered as nix numbers it
+#[derive(Clone, Copy, Debug)]
+pub enum Kind {
+    CopyPath = 100,
+    FileTransfer = 101,
+    Realise = 102,
+    CopyPaths = 103,
+    Builds = 104,
+    Build = 105,
+    FetchTree = 112,
+}
+
+/// how far an activity is, in what it counts
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Counts {
+    pub done: u64,
+    pub expected: u64,
+    pub running: u64,
+    pub failed: u64,
+}
 
 impl Log {
     pub fn event(&mut self, at: i64, event: JobEvent) {
@@ -29,69 +48,81 @@ impl Log {
             .push(AttachFrame::Nix(format!("{text}\n").into_bytes()));
     }
 
-    /// a message of nix's own; level 0 is an error, 3 information
-    pub fn message(&mut self, level: u8, text: &str) {
+    /// an error of nix's own
+    pub fn error(&mut self, text: &str) {
+        self.message(0, text);
+    }
+
+    pub fn warning(&mut self, text: &str) {
+        self.message(1, text);
+    }
+
+    /// something nix tells
+    pub fn info(&mut self, text: &str) {
+        self.message(3, text);
+    }
+
+    fn message(&mut self, level: u8, text: &str) {
         self.nix(json!({ "action": "msg", "level": level, "msg": text }));
     }
 
-    /// nix fetches the flake's source
+    /// nix fetches `url`, a flake or one of its inputs
     pub fn fetch(&mut self, url: &str) {
-        let id = self.start(112, &format!("fetching {url}"), json!([url]));
+        let text = format!("fetching {url}");
+        let id = self.start(0, Kind::FetchTree, 3, &text, json!([]));
         self.stop(id);
     }
 
-    /// nix copies a path from the binary cache
-    pub fn copy(&mut self, path: &str) {
-        let text = format!("copying path '{path}' from '{CACHE}'");
-        let id = self.start(100, &text, json!([path, CACHE, "local"]));
-        self.stop(id);
-    }
-
-    /// nix starts building a derivation; its builder's lines go to the id
-    pub fn build(&mut self, drv: &str) -> u64 {
-        self.start(105, &format!("building '{drv}'"), json!([drv, "", 1, 1]))
-    }
-
-    /// a line the builder of activity `id` printed
-    pub fn builder(&mut self, id: u64, text: &str) {
-        self.nix(json!({ "action": "result", "id": id, "type": 101, "fields": [text] }));
+    /// nix starts an activity under `parent`, and what it reports next goes
+    /// to the id. only levels up to 3 are for people
+    pub fn start(
+        &mut self,
+        parent: u64,
+        kind: Kind,
+        level: u8,
+        text: &str,
+        fields: serde_json::Value,
+    ) -> u64 {
+        self.activity += 1;
+        let id = self.activity;
+        self.nix(json!({
+            "action": "start",
+            "id": id,
+            "level": level,
+            "parent": parent,
+            "type": kind as u16,
+            "text": text,
+            "fields": fields,
+        }));
+        id
     }
 
     pub fn stop(&mut self, id: u64) {
         self.nix(json!({ "action": "stop", "id": id }));
     }
 
-    /// spreads coeus's events evenly from `start` to `end`, nix's lines
-    /// falling between them
-    pub fn spread(&mut self, start: i64, end: i64) {
-        let events = self
-            .frames
-            .iter()
-            .filter(|frame| matches!(frame, AttachFrame::Event(_)))
-            .count();
-        let gaps = events.saturating_sub(1).max(1) as i64;
-        let stamps = self.frames.iter_mut().filter_map(|frame| match frame {
-            AttachFrame::Event(stamped) => Some(stamped),
-            AttachFrame::Nix(_) => None,
-        });
-        for (at, stamped) in stamps.enumerate() {
-            stamped.at = Timestamp(start + (end - start) * at as i64 / gaps);
-        }
+    /// a line the builder of activity `id` printed
+    pub fn builder(&mut self, id: u64, text: &str) {
+        self.result(id, 101, json!([text]));
     }
 
-    fn start(&mut self, activity: u64, text: &str, fields: serde_json::Value) -> u64 {
-        self.activity += 1;
-        let id = self.activity;
-        self.nix(json!({
-            "action": "start",
-            "id": id,
-            "level": 3,
-            "parent": 0,
-            "type": activity,
-            "text": text,
-            "fields": fields,
-        }));
-        id
+    pub fn progress(&mut self, id: u64, counts: Counts) {
+        let Counts {
+            done,
+            expected,
+            running,
+            failed,
+        } = counts;
+        self.result(id, 105, json!([done, expected, running, failed]));
+    }
+
+    /// how much of `kind` is ahead of activity `id` in all
+    pub fn expect(&mut self, id: u64, kind: Kind, amount: u64) {
+        self.result(id, 106, json!([kind as u16, amount]));
+    }
+
+    fn result(&mut self, id: u64, kind: u16, fields: serde_json::Value) {
+        self.nix(json!({ "action": "result", "id": id, "type": kind, "fields": fields }));
     }
 
     fn nix(&mut self, event: serde_json::Value) {
