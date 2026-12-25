@@ -5,24 +5,22 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { day } from '#lib/derive/format.ts';
-	import { router } from '#lib/router.svelte.ts';
+	import Glyph from '#lib/dial/Glyph.svelte';
+	import { go } from '#lib/nav/router.svelte.ts';
 	import { now } from '#lib/time/now.svelte.ts';
-	import Dot from '#lib/ui/Dot.svelte';
-	import { noun, standalone as isStandalone } from '#lib/ui/platform.ts';
-	import Tick from '#lib/ui/Tick.svelte';
+	import { noun, standalone } from '#lib/ui/platform.ts';
 	import { device as stored } from './device.ts';
 	import { PROBING, hosts, name, next, ping, signIn, step, type Phase } from './signin.ts';
 
-	const D = 864e5;
-	const device = noun();
-	const standalone = isStandalone();
+	const word = noun();
+	const app = standalone();
 
 	let phase = $state.raw<Phase>(PROBING);
 	/** a session this device held, which the server no longer takes */
 	let expired = $state(false);
 	let list: string[] | null = null;
 	let addr = $state<string | null>(null);
-	let copied = $state(0);
+	let copied = $state(false);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let gone = false;
 
@@ -62,127 +60,159 @@
 	});
 	round();
 
-	async function copy(e: MouseEvent) {
-		e.preventDefault();
+	let timed: ReturnType<typeof setTimeout> | undefined;
+	async function copy() {
 		if (!addr) return;
-		copied = Date.now();
 		try {
 			await navigator.clipboard.writeText(addr);
-		} catch {}
+		} catch {
+			return;
+		}
+		copied = true;
+		clearTimeout(timed);
+		timed = setTimeout(() => (copied = false), 1600);
 	}
 
-	const checked = $derived(
-		phase.kind === 'probing' && phase.checked !== null
-			? Math.max(0, Math.floor((now.ms - phase.checked) / 1000))
-			: null
+	const says = $derived.by((): { title: string; text: string } => {
+		if (phase.kind === 'refused')
+			return {
+				title: 'This device may not sign in',
+				text: `${name(phase.via)} answered, but the tailnet's policy gives this ${word} no access to coeus. Once it does, try again.`
+			};
+		return expired
+			? {
+					title: 'Your session ended',
+					text: `It lasts 7 days from the last time this ${word} was on the tailnet. Turn on Tailscale and coeus signs in by itself.`
+				}
+			: {
+					title: 'Sign in on your tailnet',
+					text: `Turn on Tailscale on this ${word} and coeus signs in by itself. After that it opens from anywhere for 7 days.`
+				};
+	});
+	const doing = $derived(
+		phase.kind === 'signing'
+			? `signing in through ${name(phase.via)}`
+			: phase.kind === 'refused'
+				? `refused: ${phase.why}`
+				: phase.kind === 'probing' && phase.checked !== null
+					? (phase.failure ?? 'not on the tailnet yet, still looking')
+					: 'looking for the tailnet'
 	);
 </script>
 
-{#if phase.kind === 'signed_in'}
-	{@const s = phase.session}
-	<div class="auth">
-		<div class="auth-in">
-			<svg class="check" viewBox="0 0 52 52">
-				<circle cx="26" cy="26" r="24" pathLength="1" /><path
-					d="M16.5 26.5l6.5 6.5 13-14"
-					pathLength="1"
-				/>
-			</svg>
-			<h1>Signed in on the tailnet</h1>
+<svelte:head><title>sign in, coeus</title></svelte:head>
+
+<main id="main" tabindex="-1">
+	<div class="card">
+		<p class="brand">
+			<Glyph
+				state={phase.kind === 'signed_in'
+					? 'done'
+					: phase.kind === 'refused'
+						? 'failed'
+						: 'waiting'}
+				size={22}
+			/>coeus
+		</p>
+		{#if phase.kind === 'signed_in'}
+			{@const { viewer, via } = phase.session}
+			<h1>Signed in</h1>
 			<p class="sub">
-				This {device} can open coeus from anywhere until
-				<span class="mono">{day(s.viewer.expires_at)}</span>.
+				This {word} opens coeus from anywhere until {day(viewer.expires_at, now.ms)}. Opening it on
+				the tailnet starts that over.
 			</p>
-			<dl class="kv">
+			<dl class="facts">
 				<div>
 					<dt>account</dt>
-					<dd>{s.viewer.login.split('@')[0]}</dd>
+					<dd>{viewer.login}</dd>
 				</div>
 				<div>
 					<dt>device</dt>
-					<dd>
-						{s.viewer.device}
-						<span class="m">· {standalone ? 'Home Screen app' : 'browser'}</span>
-					</dd>
+					<dd>{viewer.device}, {app ? 'Home Screen app' : 'browser'}</dd>
 				</div>
 				<div>
-					<dt>signed in via</dt>
-					<dd>{name(s.via)} <span class="m">· tailnet</span></dd>
-				</div>
-				<div>
-					<dt>session</dt>
-					<dd>
-						{Math.round((s.viewer.expires_at - s.iat) / D)} days
-						<span class="m">· then sign in on the tailnet again</span>
-					</dd>
+					<dt>through</dt>
+					<dd>{name(via)}</dd>
 				</div>
 			</dl>
-			<a
-				class="btn tap"
-				href="/"
-				onclick={(e) => (e.preventDefault(), router.go({ screen: 'fleet' }, true))}
-			>
-				Open the fleet
-			</a>
+			<button class="btn primary" onclick={() => go({ screen: 'fleet' }, { replace: true })}>
+				open the fleet
+			</button>
 			{#await import('#lib/push/Notifications.svelte') then m}
-				<m.default name={s.viewer.device} signin />
+				<m.default name={viewer.device} signin />
 			{/await}
-		</div>
-	</div>
-{:else}
-	<div class="auth">
-		<div class="auth-in">
-			<span class="wm">coeus</span>
+		{:else}
+			<h1>{says.title}</h1>
+			<p class="sub">{says.text}</p>
+			<p class="doing" role="status">{doing}</p>
 			{#if phase.kind === 'refused'}
-				<h1>This device may not sign in</h1>
-				<p class="sub">
-					{name(phase.via)} answered on the tailnet, but the tailnet policy grants this {device} no access
-					to coeus. Once it does, try again.
-				</p>
-			{:else if expired}
-				<h1>Your session ended</h1>
-				<p class="sub">
-					A session lasts 7 days from the last time this {device} was on the tailnet. Turn on Tailscale
-					and coeus signs in again by itself.
-				</p>
-			{:else}
-				<h1>Open this on your tailnet to sign in</h1>
-				<p class="sub">
-					This address is public, so it cannot start a session. Sign in once from a device on the
-					tailnet; the session then works from anywhere for 7 days.
-				</p>
+				<button class="btn primary" onclick={again}>try again</button>
+			{:else if addr}
+				<div class="addr">
+					<code>{addr.replace(/^https:\/\//, '')}</code>
+					<button class="btn" onclick={copy}>{copied ? 'copied' : 'copy'}</button>
+				</div>
+				<p class="sub small">It asks this address, which answers only on the tailnet.</p>
 			{/if}
-			{#if phase.kind !== 'refused'}
-				<div class="scan"></div>
-				<ol class="steps">
-					<li><span class="mono">01</span>Turn on Tailscale on this {device}.</li>
-					<li><span class="mono">02</span>Let coeus ask the tailnet address below.</li>
-					<li><span class="mono">03</span>It signs in by itself, and works anywhere after.</li>
-				</ol>
-			{/if}
-			<a class="addr tap" href={addr ?? '/signin'} onclick={copy}>
-				<span class="mono">{addr ?? 'asking for the tailnet address…'}</span><span class="cp">
-					{now.ms - copied < 1600 ? 'copied' : 'copy'}
-				</span>
-			</a>
-			<div class="probe mono">
-				{#if phase.kind === 'signing'}
-					<Dot s="run" /><span>on the tailnet · signing in through {name(phase.via)}</span>
-				{:else if phase.kind === 'refused'}
-					<Dot s="bad" /><span>refused by {name(phase.via)} · {phase.why}</span>
-				{:else if checked === null}
-					<Dot s="wait" /><span>asking the tailnet…</span>
-				{:else}
-					<Dot s="wait" /><span>
-						{phase.failure ?? 'not on the tailnet'} · checked <Tick still v="{checked}s" /> ago
-					</span>
-				{/if}
-			</div>
-			{#if phase.kind === 'refused'}
-				<a class="btn tap" href="/signin" onclick={(e) => (e.preventDefault(), again())}>
-					Try again
-				</a>
-			{/if}
-		</div>
+		{/if}
 	</div>
-{/if}
+</main>
+
+<style>
+	main {
+		display: grid;
+		place-items: center;
+		min-height: 100dvh;
+		padding: calc(24px + env(safe-area-inset-top)) var(--pad)
+			calc(24px + env(safe-area-inset-bottom));
+	}
+
+	.card {
+		display: grid;
+		gap: 14px;
+		width: 100%;
+		max-width: 440px;
+	}
+
+	.brand {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		margin-bottom: 18px;
+		font-size: var(--s4);
+		font-weight: 600;
+		letter-spacing: -0.02em;
+	}
+
+	.doing {
+		padding: 10px 0 2px;
+		font-weight: 500;
+	}
+
+	.addr {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding: 5px 5px 5px 14px;
+		border-radius: var(--r2);
+		box-shadow: inset 0 0 0 1px var(--rule2);
+	}
+
+	code {
+		flex: 1;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.small {
+		font-size: 14px;
+	}
+
+	.btn {
+		min-height: 46px;
+	}
+
+	.addr .btn {
+		min-height: 38px;
+	}
+</style>
