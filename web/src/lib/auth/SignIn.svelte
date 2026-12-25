@@ -169,6 +169,7 @@
 
 	.card {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 14px;
 		width: 100%;
 		max-width: 440px;

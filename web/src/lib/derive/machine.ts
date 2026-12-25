@@ -10,7 +10,7 @@ import type {
 	Ms,
 	VitalsView
 } from '#lib/wire/types.ts';
-import { ago, span } from './format.ts';
+import { span } from './format.ts';
 import { doing, overall, phase, read, stateOf, usual, type Reading, type State } from './job.ts';
 import { changes } from './source.ts';
 
@@ -69,7 +69,7 @@ export function status(card: MachineCard, p: LiveProgress | undefined, now: Ms):
 			return still('asleep', 'asleep', lag ? `asleep, ${lag}` : since, last);
 		}
 		const word = reason.kind === 'refused' ? 'refused' : 'unreachable';
-		return still('unreachable', word, `${word} since ${ago(link.since, now)}`, last);
+		return still('unreachable', word, `${word} for ${span(now - link.since)}`, last);
 	}
 	if (!s) return still('waiting', '', 'connecting');
 

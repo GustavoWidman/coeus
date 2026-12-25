@@ -269,21 +269,6 @@
 		padding-top: 22px;
 	}
 
-	.state {
-		display: flex;
-		align-items: flex-start;
-		gap: 9px;
-		margin-top: 10px;
-	}
-
-	.state :global(.glyph) {
-		margin-top: 1px;
-	}
-
-	.state b {
-		font-weight: 600;
-	}
-
 	.now .sub {
 		margin-top: 4px;
 	}

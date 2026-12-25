@@ -214,20 +214,6 @@
 		gap: 24px;
 	}
 
-	.state {
-		display: flex;
-		gap: 9px;
-		margin: 8px 0 4px;
-	}
-
-	.state :global(.glyph) {
-		margin-top: 1px;
-	}
-
-	.state b {
-		font-weight: 600;
-	}
-
 	.empty {
 		margin-top: 8px;
 	}

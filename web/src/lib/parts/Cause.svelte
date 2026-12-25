@@ -7,9 +7,12 @@
 	import { behind, status } from '#lib/derive/machine.ts';
 	import { changes } from '#lib/derive/source.ts';
 	import Glyph from '#lib/dial/Glyph.svelte';
+	import { nav } from '#lib/nav/router.svelte.ts';
 	import { href } from '#lib/nav/routes.ts';
+	import { shown } from '#lib/log/text.ts';
 	import { fleet } from '#lib/stream/fleet.svelte.ts';
 	import { now } from '#lib/time/now.svelte.ts';
+	import { width } from '#lib/ui/width.svelte.ts';
 	import type { CauseView, Hostname, JobCard } from '#lib/wire/types.ts';
 
 	let {
@@ -53,6 +56,15 @@
 		const late = behind(st);
 		return runs && `${runs}${late ? `, ${late} behind` : ''}.`;
 	});
+	/** the last of it says the most, and the whole of it is in the log */
+	const excerpt = $derived(cause?.excerpt.slice(width.phone ? -5 : 0) ?? []);
+	const says = $derived.by(() => {
+		const code = cause?.exit_code ?? null;
+		const when = at === undefined ? '' : `${clock(at)} into the job, while ${phase(job)}`;
+		const how = [code === null ? '' : `Exit code ${code}`, when].filter(Boolean).join(', ');
+		const kept = others.length ? `It kept ${names(others)} from being built.` : '';
+		return [how && `${how}.`, kept, still].filter(Boolean).join(' ');
+	});
 </script>
 
 <section class="alert cause">
@@ -61,19 +73,10 @@
 		<span>{cause?.title ?? told(job) ?? 'It did not say why.'}</span>
 	</h2>
 	{#if cause?.why}<p class="why">{cause.why}</p>{/if}
-	{#if cause?.excerpt.length}
-		<pre>{cause.excerpt.join('\n')}</pre>
+	{#if excerpt.length}
+		<pre>{excerpt.map((line) => shown(line).text).join('\n')}</pre>
 	{/if}
-	<p class="sub">
-		{#if cause && cause.exit_code !== null}Exit code {cause.exit_code}{at === undefined
-				? '. '
-				: `, ${clock(at)} into the job, while ${phase(job)}. `}{:else if at !== undefined}{clock(
-				at
-			)}
-			into the job, while {phase(job)}.
-		{/if}{#if others.length}It kept {names(others)} from being built.
-		{/if}{still}
-	</p>
+	{#if says}<p class="sub">{says}</p>{/if}
 	<div class="acts">
 		{#if later}
 			<a class="btn" href={href({ screen: 'job', host, job: later.id })}>
@@ -85,7 +88,11 @@
 		{:else if orders.on && again(job.source)}
 			<Act act="retry {host}" label="retry on {host}" run={() => retry(host, job)} primary />
 		{/if}
-		{#if show}<button class="btn" onclick={show}>show it in the log</button>{/if}
+		{#if show}
+			<button class="btn" onclick={show}>show it in the log</button>
+		{:else if nav.route.screen !== 'job'}
+			<a class="btn" href={href({ screen: 'job', host, job: job.id })}>open job {job.id}</a>
+		{/if}
 	</div>
 </section>
 
@@ -98,6 +105,8 @@
 		display: flex;
 		gap: 10px;
 		font-size: var(--s4);
+		/* balanced lines break a version in half */
+		text-wrap: wrap;
 		overflow-wrap: anywhere;
 	}
 

@@ -277,20 +277,6 @@
 		min-width: 0;
 	}
 
-	.state {
-		display: flex;
-		gap: 9px;
-		margin: 6px 0 4px;
-	}
-
-	.state :global(.glyph) {
-		margin-top: 1px;
-	}
-
-	.state b {
-		font-weight: 600;
-	}
-
 	header .acts {
 		align-self: flex-start;
 	}
