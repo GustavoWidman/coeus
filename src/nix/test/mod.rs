@@ -1,6 +1,7 @@
 mod ansi;
 mod commits;
 mod diff;
+mod failure;
 mod filter;
 mod fold;
 mod line;

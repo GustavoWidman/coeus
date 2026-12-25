@@ -89,12 +89,7 @@ impl Feed {
 
     /// why the job failed, in nix's words when nix said
     pub fn failure(&self) -> Vec<String> {
-        let mut lines: Vec<String> = self
-            .fold
-            .last_error()
-            .map(str::to_owned)
-            .into_iter()
-            .collect();
+        let mut lines: Vec<String> = self.fold.cause().map(str::to_owned).into_iter().collect();
         let tail: Vec<&str> = self.fold.tail().collect();
         lines.extend(
             tail[tail.len().saturating_sub(4)..]
