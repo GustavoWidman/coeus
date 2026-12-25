@@ -371,6 +371,27 @@ async fn a_simulated_job_s_log_grows_with_the_clock_and_resumes_by_line() {
 }
 
 #[tokio::test]
+async fn a_simulated_failure_stops_the_builds_beside_it() {
+    let (_, router) = simulated();
+    let path = "/api/machines/desktop-nixos/jobs/88/log/live";
+    let mut log = Events::open(&router, path, &[]).await;
+    let whole = log.until(|message| message.event == "ended").await;
+    let report = whole.iter().rev().find(|message| message.event == "report");
+    let builds = report.unwrap().data["report"]["builds"].as_array().unwrap();
+
+    let ended = |state: &str| -> Vec<&str> {
+        builds
+            .iter()
+            .filter(|build| build["state"] == state)
+            .map(|build| build["name"].as_str().unwrap())
+            .collect()
+    };
+    assert_eq!(ended("failed"), ["zfs-kernel-2.2.7-6.13"]);
+    assert_eq!(ended("stopped").len(), 3);
+    assert!(ended("running").is_empty());
+}
+
+#[tokio::test]
 async fn a_job_the_fleet_never_ran_is_not_found() {
     let (_, router) = simulated();
     let response = router

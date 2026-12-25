@@ -68,8 +68,8 @@ use crate::{
 /// a simulated fleet
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Scenario {
-    /// the dashboard's design prototype: six machines, a deployment rolling
-    /// out in waves, a failure, a laptop asleep that wakes to catch up
+    /// six machines, a deployment rolling out in waves, a failure, a laptop
+    /// asleep that wakes to catch up
     Instrument,
 }
 
