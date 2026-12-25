@@ -67,6 +67,8 @@ tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring
 gjallar = { version = "0.1.0", features = ["client"] }
 socket2 = "0.6.5"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2.189"
 
 [dev-dependencies]
 http-body-util = "0.1.3"

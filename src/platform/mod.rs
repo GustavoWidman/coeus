@@ -6,6 +6,7 @@ mod host;
 mod launcher;
 mod machine;
 mod system;
+mod vitals;
 
 #[cfg(test)]
 mod test;
