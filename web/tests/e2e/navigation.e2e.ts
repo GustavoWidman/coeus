@@ -111,6 +111,39 @@ test.describe('on a desktop', () => {
 	});
 });
 
+test('the way back puts a sheet away, and closing it returns to its button', async ({ open }) => {
+	const page = await open('/machines/altar', 10);
+	const deploy = page.getByRole('button', { name: 'deploy to altar' }).first();
+	const sheet = page.getByRole('dialog', { name: 'deploy' });
+	await deploy.focus();
+	await page.keyboard.press('Enter');
+	await expect(sheet).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(sheet).toHaveCount(0);
+	await expect(deploy).toBeFocused();
+
+	await page.evaluate(() => document.querySelector<HTMLElement>('a[href="/deployments"]')!.click());
+	await expect(page).toHaveURL(/\/deployments$/);
+	await page.getByRole('button', { name: 'deploy', exact: true }).first().click();
+	await expect(sheet).toBeVisible();
+	await page.evaluate(() => history.back());
+	await expect(sheet).toHaveCount(0);
+	await expect(page).toHaveURL(/\/machines\/altar$/);
+});
+
+test('the older jobs of a machine come with none left out', async ({ open }) => {
+	const page = await open('/machines/lab', 10);
+	const jobs = page.locator('.jobs a');
+	const ids = () =>
+		jobs.evaluateAll((all) => all.map((a) => Number(a.getAttribute('href')!.split('/').at(-1))));
+	await expect(jobs.first()).toBeVisible();
+	const few = (await ids()).length;
+	await page.getByRole('button', { name: 'older jobs' }).click();
+	await expect.poll(async () => (await ids()).length).toBeGreaterThan(few);
+	const all = await ids();
+	expect(all).toEqual(all.map((_, i) => all[0] - i));
+});
+
 test('older deployments come as the list nears its end', async ({ open }) => {
 	const page = await open('/deployments', 10);
 	const rows = page.locator('main li a');
@@ -132,4 +165,17 @@ test('the list keeps to what is asked of it', async ({ open }) => {
 test('a deployment no machine remembers says so', async ({ open }) => {
 	const page = await open('/deployments/0000000000000000', 10);
 	await expect(page.locator('main')).toContainText('No machine remembers this one.');
+});
+
+test('a deployment that did not come says why, and is asked for again', async ({ open, page }) => {
+	const url = '**/api/deployments/0000000000000000';
+	await page.route(url, (r) =>
+		r.fulfill({ status: 503, contentType: 'application/json', body: '{"offline":true}' })
+	);
+	await open('/deployments/0000000000000000', 10);
+	await expect(page.locator('main')).toContainText('It could not be read: no machine answers.');
+	await page.unroute(url);
+	await expect(page.locator('main')).toContainText('No machine remembers this one.', {
+		timeout: 10_000
+	});
 });

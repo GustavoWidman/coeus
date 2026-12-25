@@ -13,6 +13,7 @@
 	import { fleet } from '#lib/stream/fleet.svelte.ts';
 	import { now } from '#lib/time/now.svelte.ts';
 	import Icon from '#lib/ui/Icon.svelte';
+	import { modal } from './modal.ts';
 
 	let { close }: { close: () => void } = $props();
 
@@ -77,7 +78,7 @@
 				]
 			: [];
 		const past = fleet.deployments.map((d): Item => {
-			const s = standing(d, () => ({}), now.ms);
+			const s = standing(d, fleet.look, now.ms);
 			return {
 				id: `order ${d.order}`,
 				name: title(d.source, fleet.commits),
@@ -117,7 +118,6 @@
 		e.preventDefault();
 	}
 
-	const open = (dialog: HTMLDialogElement) => dialog.showModal();
 	let el: HTMLDialogElement;
 </script>
 
@@ -125,7 +125,7 @@
 <dialog
 	bind:this={el}
 	aria-label="find or do"
-	{@attach open}
+	{@attach modal(close)}
 	onclose={close}
 	onclick={(e) => e.target === el && close()}
 >
