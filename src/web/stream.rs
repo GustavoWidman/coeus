@@ -16,6 +16,7 @@ use tokio::{
 
 use super::{
     fleet::FleetState,
+    observe::Seat,
     source::Source,
     view::{DeploymentView, FleetEvent, SCHEMA, Snapshot, Viewer},
 };
@@ -69,11 +70,13 @@ pub const HEARTBEAT: Duration = Duration::from_secs(15);
 /// with its cursor
 pub const UNWRITABLE: Duration = Duration::from_secs(60);
 
-/// the stream for one browser, resuming from `resume` when this process can
+/// the stream for one browser, which watches from `seat`, resuming from
+/// `resume` when this process can
 pub fn fleet(
     mut fleet: watch::Receiver<Arc<FleetState>>,
     resume: Option<Cursor>,
     masthead: Masthead,
+    seat: Seat,
 ) -> Body {
     // one frame in flight: a browser that stops reading holds up its own
     // writer, never a queue
@@ -82,6 +85,7 @@ pub fn fleet(
     let (mut delivery, first) = Delivery::start(&state, resume, &masthead, Instant::now());
 
     tokio::spawn(async move {
+        let _seat = seat;
         if !first.is_empty() && !write(&frames, first).await {
             return;
         }

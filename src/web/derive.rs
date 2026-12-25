@@ -10,14 +10,15 @@ use super::{
         ActionView, CommitView, DaemonStateView, DeploymentRow, DeploymentView, DiffSummary,
         DiffView, FleetChangeView, FollowView, JobCard, JobStateView, LinkView, LiveProgress,
         MachineCard, MachineState, OriginView, OutcomeView, PackageChangeView, PhaseView,
-        PinnedView, PlatformView, SourceView, TallyView, UnreachView, Verdict, WaveView,
+        PinnedView, PlatformView, SourceView, TallyView, UnreachView, Verdict, VitalsView,
+        WaveView,
     },
 };
 use crate::{
     client::{Link, Unreach},
     common::model::{
-        Action, ClosureDiff, DaemonState, Follow, Hostname, JobState, JobSummary, JobView,
-        MachineView, Origin, Outcome, Phase, Platform, Source, Tally, Timestamp,
+        Action, ClosureDiff, Commit, DaemonState, Follow, Hostname, JobState, JobSummary, JobView,
+        MachineView, Origin, Outcome, Phase, Platform, Source, Tally, Timestamp, Vitals,
     },
 };
 
@@ -502,6 +503,33 @@ impl From<&Follow> for FollowView {
             }),
             paused: follow.paused,
             behind: None,
+        }
+    }
+}
+
+impl VitalsView {
+    pub fn new(host: Hostname, vitals: &Vitals) -> Self {
+        Self {
+            host,
+            at: vitals.at,
+            cpu: vitals.cpu,
+            cores: vitals.cores,
+            memory_used: vitals.memory_used,
+            memory_total: vitals.memory_total,
+            disk_used: vitals.disk_used,
+            disk_total: vitals.disk_total,
+            booted_at: vitals.booted_at,
+        }
+    }
+}
+
+impl From<Commit> for CommitView {
+    fn from(commit: Commit) -> Self {
+        Self {
+            rev: commit.rev.to_string(),
+            subject: commit.subject,
+            author: commit.author,
+            committed_at: commit.committed_at,
         }
     }
 }
