@@ -131,6 +131,29 @@ test('what cannot be taken back has to be held', async ({ open }) => {
 	await expect(page.locator('.state').first()).toContainText('rebooting');
 });
 
+// a screen reader presses with a pointer that has no size, and its click counts one tap or none
+for (const detail of [0, 1])
+	test(`a screen reader confirms by pressing twice, click ${detail}`, async ({ open }) => {
+		const page = await open('/machines/oracle-1', 70, 1);
+		let orders = 0;
+		page.on('request', (r) => void (r.url().includes('/control') && orders++));
+		const button = act(page, 'reboot oracle-1');
+		const pressed = () =>
+			button.evaluate((el, detail) => {
+				const how = { bubbles: true, cancelable: true, button: 0, width: 0, height: 0 };
+				el.setPointerCapture = () => {};
+				el.dispatchEvent(new PointerEvent('pointerdown', how));
+				el.dispatchEvent(new PointerEvent('pointerup', how));
+				el.dispatchEvent(new MouseEvent('click', { ...how, detail }));
+			}, detail);
+		await pressed();
+		await page.waitForTimeout(1200);
+		expect(orders).toBe(0);
+		await pressed();
+		await expect(page.getByRole('status').last()).toContainText('oracle-1 is rebooting');
+		expect(orders).toBe(1);
+	});
+
 test('a job that runs is cancelled', async ({ open }) => {
 	const page = await open('/machines/lab/jobs/61', 10, 1);
 	const sent = ordered(page);
