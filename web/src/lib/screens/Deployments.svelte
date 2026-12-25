@@ -1,5 +1,6 @@
 <!-- Every deployment, newest first, by day. -->
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { sheet } from '#lib/control/sheet.svelte.ts';
 	import { orders } from '#lib/control/orders.svelte.ts';
 	import Seg from '#lib/control/Seg.svelte';
@@ -34,6 +35,10 @@
 	const all = $derived.by(() => {
 		const known = new Set(fleet.deployments.map((d) => d.order));
 		return [...fleet.deployments, ...older.items.filter((d) => !known.has(d.order))];
+	});
+	const newest = $derived(fleet.deployments[0]?.order);
+	$effect(() => {
+		if (newest) untrack(() => void older.meet(fleet.deployments));
 	});
 	const fits = (d: DeploymentView) =>
 		(kind === 'all' || (kind === 'deploys') === changes(d.action)) &&

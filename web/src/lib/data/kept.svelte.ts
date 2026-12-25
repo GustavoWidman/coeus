@@ -76,11 +76,13 @@ export class Pages<T, P extends { more: boolean }> {
 	more = $state(true);
 	loading = $state(false);
 	problem = $state<string | null>(null);
+	private meeting = false;
 
 	constructor(
 		private path: (last: T | undefined) => string,
 		private parse: (data: string) => P,
-		private take: (page: P) => T[]
+		private take: (page: P) => T[],
+		private key: (item: T) => unknown
 	) {}
 
 	async next() {
@@ -95,6 +97,32 @@ export class Pages<T, P extends { more: boolean }> {
 			this.problem = why(error);
 		} finally {
 			this.loading = false;
+		}
+	}
+
+	/**
+	 * Reads what lies between what the stream carries and what was read, once so much has come
+	 * since that the two no longer touch.
+	 */
+	async meet(carried: T[]) {
+		const known = new Set(this.items.map(this.key));
+		const touch = (list: T[]) => list.some((item) => known.has(this.key(item)));
+		if (this.meeting || !known.size || !carried.length || touch(carried)) return;
+		this.meeting = true;
+		try {
+			const read: T[] = [];
+			for (;;) {
+				const page = await get(this.path(read.at(-1)), this.parse);
+				const items = this.take(page);
+				read.push(...items);
+				if (!items.length || !page.more || touch(items)) break;
+			}
+			const fresh = new Set(read.map(this.key));
+			this.items = [...read, ...this.items.filter((item) => !fresh.has(this.key(item)))];
+		} catch {
+			// the next one the stream brings asks again
+		} finally {
+			this.meeting = false;
 		}
 	}
 }
