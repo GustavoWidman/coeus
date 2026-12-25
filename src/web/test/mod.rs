@@ -4,6 +4,7 @@ mod contract;
 mod control;
 mod daemon;
 mod deployment;
+mod encoding;
 mod fixture;
 mod jobs;
 mod live;

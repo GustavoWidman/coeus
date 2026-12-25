@@ -15,6 +15,7 @@
 pub mod connector;
 pub mod control;
 pub mod derive;
+pub mod encoding;
 pub mod fixture;
 pub mod fleet;
 pub mod jobs;

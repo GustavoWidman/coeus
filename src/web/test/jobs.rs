@@ -32,6 +32,7 @@ fn site(source: Source) -> Site {
             served_by: "lab".parse().unwrap(),
             access: Access::Open(viewer()),
             push: None,
+            control: false,
         },
     )
 }
