@@ -68,12 +68,7 @@ export class View {
 		void this.find();
 		const scrolled = () => {
 			this.look();
-			const by = scrollY - this.stood;
-			this.stood = scrollY;
-			if (Math.abs(by) < 1) return;
-			// a page let go of past its end comes back up to it, and is at the end all along
-			if (left() < 2 || (by > 0 && left() < NEAR)) this.pinned = !this.job.over;
-			else if (by < 0) this.pinned = false;
+			this.moved();
 		};
 		const resized = new ResizeObserver(() => this.measure());
 		resized.observe(el);
@@ -85,6 +80,16 @@ export class View {
 			this.el = null;
 		};
 	};
+
+	/** a person who scrolls up lets go of the end, and one who comes back to it holds it again */
+	private moved() {
+		const by = scrollY - this.stood;
+		this.stood = scrollY;
+		if (Math.abs(by) < 1) return;
+		// a page let go of past its end comes back up to it, and is at the end all along
+		if (left() < 2 || (by > 0 && left() < NEAR)) this.pinned = !this.job.over;
+		else if (by < 0) this.pinned = false;
+	}
 
 	private measure() {
 		const { el } = this;
@@ -112,6 +117,8 @@ export class View {
 	take() {
 		const { listing, job } = this;
 		if (listing.lines.length === job.lines.length) return;
+		// the page scrolls before it says so, and lines may come in between
+		if (this.el) this.moved();
 		const { pinned } = this;
 		listing.add(job.lines.slice(listing.lines.length));
 		this.changed();
