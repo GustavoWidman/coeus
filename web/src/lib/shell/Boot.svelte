@@ -12,7 +12,7 @@
 	);
 </script>
 
-<main id="main" tabindex="-1">
+<main id="main" tabindex="-1" aria-busy="true">
 	<svg viewBox="-100 -100 200 200" aria-hidden="true"><circle r="88" pathLength="120" /></svg>
 	<p role="status">{says}</p>
 </main>

@@ -13,11 +13,20 @@
  *   61    the rollout settles with laptop-mac pending
  *   67    laptop-mac wakes and catches up with #37 (building 80.5, done 94.5)
  *
- * Steps that need an element name it by the prototype's markup, which the screens keep.
+ * Its past holds lab's #45, whose log runs to 19,487 lines, and two previews that do not build.
  */
 import type { PushStub } from './push.ts';
 
-export type Screen = 'fleet' | 'machine' | 'deployment' | 'log' | 'device' | 'signin' | 'down';
+export type Screen =
+	| 'fleet'
+	| 'deployments'
+	| 'deployment'
+	| 'machine'
+	| 'job'
+	| 'orders'
+	| 'settings'
+	| 'signin'
+	| 'down';
 export type Theme = 'light' | 'dark';
 export type Viewport = 'phone' | 'desktop';
 export type Motion = 'full' | 'reduced';
@@ -41,12 +50,20 @@ export type Rewrite =
 	/** merged into the machine's card wherever the stream carries it */
 	| { machine: string; set: Record<string, unknown> }
 	| { deployments: 'none' }
-	/** a log stream opens with this many extra lines */
-	| { lines: number };
+	/** as from daemons too old to tell how loaded they are */
+	| { vitals: 'none' };
 
+/** Something a person does. A selector is Playwright's, and the first match is meant. */
 export type Step =
-	| { click: string; text?: string }
-	| { scroll: string; top: number }
+	| { click: string }
+	/** presses for this long, and lets go unless told not to */
+	| { hold: string; ms: number; release?: false }
+	| { fill: string; text: string }
+	| { select: string; value: string }
+	/** a key, or a chord as `Control+k` */
+	| { press: string }
+	/** scrolls the page to this many pixels from its top */
+	| { scroll: number }
 	/** runs the fleet's clock this many seconds, then holds it */
 	| { advance: number }
 	| { reload: true }
@@ -64,16 +81,13 @@ export interface State {
 	t: number;
 	/** where a 10 s window of live updates starts; states where nothing moves have none */
 	live?: number;
+	/** the one viewport that has this state */
+	only?: Viewport;
 	net?: Net[];
 	rewrite?: Rewrite[];
 	/** what the browser says about notifications; without it, what the browser itself says */
 	push?: PushStub;
 	steps?: Step[];
-	/**
-	 * The same state in the prototype: the screen its `#s=` opens, more of its hash, then
-	 * screens to open with its `go()`. Steps run as above. `null` where it has no such state.
-	 */
-	reference: { s: string; hash?: string; go?: string[] } | null;
 }
 
 export interface Cell {
@@ -89,6 +103,7 @@ const SNAPSHOT = '7fb4af20b514a4a9';
 
 const STREAM = '**/api/stream';
 const API = '**/api/**';
+const CONTROL = '**/control?*';
 const hold = (url: string): Net => ({ url, hold: true });
 const down: Net = { url: API, status: 530, body: '' };
 /** the page the offline Worker, or the service worker's copy of it, serves in place of the app */
@@ -102,15 +117,16 @@ const offlinePage: Net = {
 // Signing in. A simulated fleet that lets anyone read it offers no sign-in address, so these
 // answer for one: lab's, on the tailnet.
 const START = 1_794_927_600_000;
-const LAB = 'https://lab.tail4a3ea.ts.net:45730';
+const LAB = 'https://lab.tail0000.ts.net:45730';
 const cors = { 'access-control-allow-origin': '*' };
 const json = { ...cors, 'content-type': 'application/json' };
-const hello: Net = {
+const hello = (control: boolean, signin: string[] = []): Net => ({
 	url: '**/api/hello',
 	status: 200,
 	headers: json,
-	body: JSON.stringify({ signin: [LAB], build: '', schema: 1 })
-};
+	body: JSON.stringify({ signin, build: '', schema: 2, control })
+});
+const signin = hello(false, [LAB]);
 const ping: Record<'up' | 'off', Net> = {
 	up: { url: '**/auth/ping', status: 204, headers: cors },
 	off: { url: '**/auth/ping', abort: true }
@@ -171,142 +187,116 @@ const push = {
 	}
 } satisfies Record<string, PushStub>;
 
-/** the device screen with the browser saying `stub` */
-const device = (name: string, stub: PushStub | undefined, extra: Partial<State> = {}): State => ({
-	screen: 'device',
+const fleet = (name: string, t: number, extra: Partial<State> = {}): State => ({
+	screen: 'fleet',
 	name,
-	path: '/device',
-	t: 100,
-	push: stub,
-	reference: null,
+	path: '/',
+	t,
 	...extra
 });
 
-/** the machine screen of `host` at `t`, with the prototype's machine screen for it */
+const deployments = (name: string, extra: Partial<State> = {}): State => ({
+	screen: 'deployments',
+	name,
+	path: '/deployments',
+	t: 10,
+	...extra
+});
+
+const deployment = (name: string, order: string, t: number, extra: Partial<State> = {}): State => ({
+	screen: 'deployment',
+	name,
+	path: `/deployments/${order}`,
+	t,
+	...extra
+});
+
 const machine = (name: string, host: string, t: number, extra: Partial<State> = {}): State => ({
 	screen: 'machine',
 	name,
 	path: `/machines/${host}`,
 	t,
-	reference: { s: 'fleet', go: [`m:${host}`] },
 	...extra
 });
 
-const log = (name: string, host: string, job: number, extra: Partial<State> = {}): State => ({
-	screen: 'log',
+const job = (name: string, host: string, id: number, extra: Partial<State> = {}): State => ({
+	screen: 'job',
 	name,
-	path: `/machines/${host}/jobs/${job}`,
+	path: `/machines/${host}/jobs/${id}`,
 	t: 10,
-	reference: { s: 'fleet', go: [`m:${host}`, `log:${host}:${job}`] },
 	...extra
+});
+
+/** the sheet that deploys, open over the fleet with everything at rest */
+const sheet = (name: string, steps: Step[] = [], extra: Partial<State> = {}): State => ({
+	screen: 'orders',
+	name,
+	path: '/',
+	t: 100,
+	steps: [{ click: 'main .acts .btn:text-is("deploy"):visible, .bar .btn:visible' }, ...steps],
+	...extra
+});
+
+const settings = (name: string, stub: PushStub | undefined, extra: Partial<State> = {}): State => ({
+	screen: 'settings',
+	name,
+	path: '/settings',
+	t: 100,
+	push: stub,
+	...extra
+});
+
+const unreachable = (reason: Record<string, string>): Rewrite => ({
+	machine: 'oracle-2',
+	set: { link: { kind: 'unreachable', since: START - 40_000, reason } }
 });
 
 export const STATES: State[] = [
 	// fleet
-	{
-		screen: 'fleet',
-		name: 'cold skeleton',
-		path: '/',
-		t: 0,
-		net: [hold(STREAM)],
-		steps: [{ wait: 800 }],
-		reference: { s: 'fleet', hash: 'cold=60000' }
-	},
-	{
-		screen: 'fleet',
-		name: 'cached connecting',
-		path: '/',
-		t: 0,
-		steps: [{ wait: 1000 }, { net: hold(STREAM) }, { reload: true }, { wait: 500 }],
-		reference: null
-	},
-	{ screen: 'fleet', name: 'idle', path: '/', t: 100, reference: { s: 'fleet' } },
-	{
-		screen: 'fleet',
-		name: 'building',
-		path: '/',
-		t: 10,
-		live: 10,
-		reference: { s: 'fleet' }
-	},
-	{
-		screen: 'fleet',
-		name: 'job finishing',
-		path: '/',
-		t: 36.2,
-		live: 33,
-		reference: { s: 'fleet' }
-	},
-	{
-		screen: 'fleet',
-		name: 'machine waking',
-		path: '/',
-		t: 67.2,
-		live: 64,
-		reference: { s: 'fleet' }
-	},
-	{
-		screen: 'fleet',
-		name: 'wave advancing',
-		path: '/',
-		t: 37.6,
-		live: 35,
-		reference: { s: 'fleet' }
-	},
-	{
-		screen: 'fleet',
-		name: 'deploy done',
-		path: '/',
-		t: 61.2,
-		live: 58,
-		reference: { s: 'fleet' }
-	},
-	{
-		screen: 'fleet',
-		name: 'host unreachable',
-		path: '/',
-		t: 10,
-		rewrite: [
-			{
-				machine: 'oracle-2',
-				set: {
-					link: {
-						kind: 'unreachable',
-						since: 1794927560000,
-						reason: { kind: 'failed', detail: 'connection timed out' }
-					}
-				}
-			}
-		],
-		reference: null
-	},
-	{
-		screen: 'fleet',
-		name: 'host refused',
-		path: '/',
-		t: 10,
-		rewrite: [
-			{
-				machine: 'oracle-2',
-				set: {
-					link: {
-						kind: 'unreachable',
-						since: 1794927560000,
-						reason: { kind: 'refused', detail: 'this key may not watch' }
-					}
-				}
-			}
-		],
-		reference: null
-	},
-	{
-		screen: 'fleet',
-		name: 'no deployment',
-		path: '/',
-		t: 100,
-		rewrite: [{ deployments: 'none' }],
-		reference: null
-	},
+	fleet('cold', 0, { net: [hold(STREAM)] }),
+	fleet('cached connecting', 0, {
+		steps: [{ wait: 1000 }, { net: hold(STREAM) }, { reload: true }, { wait: 500 }]
+	}),
+	fleet('idle', 100),
+	fleet('building', 10, { live: 10 }),
+	fleet('job finishing', 36.2, { live: 33 }),
+	fleet('machine waking', 67.2, { live: 64 }),
+	fleet('wave advancing', 37.6, { live: 35 }),
+	fleet('deploy done', 61.2, { live: 58 }),
+	fleet('machine unreachable', 10, {
+		rewrite: [unreachable({ kind: 'failed', detail: 'connection timed out' })]
+	}),
+	fleet('no deployment', 100, { rewrite: [{ deployments: 'none' }] }),
+	fleet('no vitals', 10, { rewrite: [{ vitals: 'none' }] }),
+	fleet('reads only', 10, { net: [hello(false)] }),
+	fleet('scrolled', 10, { steps: [{ scroll: 700 }] }),
+	fleet('finding', 10, { only: 'desktop', steps: [{ press: 'Control+k' }] }),
+	fleet('finding nothing', 10, {
+		only: 'desktop',
+		steps: [{ press: 'Control+k' }, { fill: '[role=combobox]', text: 'zzz' }]
+	}),
+
+	// every deployment
+	deployments('all'),
+	deployments('previews', { steps: [{ click: 'role=radio[name="previews"]' }] }),
+	deployments('none fits', {
+		steps: [
+			{ click: 'role=radio[name="previews"]' },
+			{ select: '.pick select', value: 'rolled back' }
+		]
+	}),
+	deployments('older ones unread', {
+		net: [{ url: '**/api/deployments?*', status: 503, body: '' }],
+		steps: [{ scroll: 1e5 }]
+	}),
+
+	// one deployment
+	deployment('one machine running', SNAPSHOT, 44, { live: 42 }),
+	deployment('mid-rollout with a failure', ROLLOUT, 10, { live: 10 }),
+	deployment('all done', ROLLOUT, 95),
+	deployment('pending catch-up', ROLLOUT, 62),
+	deployment('reading', '0000000000000000', 10, { net: [hold('**/api/deployments/*')] }),
+	deployment('forgotten', '0000000000000000', 10),
 
 	// machine
 	machine('preparing', 'lab', 37.6, { live: 37.5 }),
@@ -318,7 +308,10 @@ export const STATES: State[] = [
 	machine('queued next', 'laptop-mac', 67.5),
 	machine('idle', 'altar', 10),
 	machine('asleep', 'laptop-mac', 10),
-	machine('failed recently', 'desktop-nixos', 10),
+	machine('failed', 'desktop-nixos', 10),
+	machine('refused', 'oracle-2', 10, {
+		rewrite: [unreachable({ kind: 'refused', detail: 'this key may not watch' })]
+	}),
 	machine('follow paused', 'altar', 10, {
 		rewrite: [
 			{
@@ -334,84 +327,89 @@ export const STATES: State[] = [
 					}
 				}
 			}
-		],
-		reference: null
+		]
 	}),
 	machine('pending boot', 'oracle-2', 10),
 	machine('reboot required', 'oracle-1', 10),
-
-	// deployment
-	{
-		screen: 'deployment',
-		name: 'wave 1 running',
-		path: `/deployments/${SNAPSHOT}`,
-		t: 44,
-		live: 42,
-		reference: null
-	},
-	{
-		screen: 'deployment',
-		name: 'mid-rollout with a failure',
-		path: `/deployments/${ROLLOUT}`,
-		t: 10,
-		live: 10,
-		reference: { s: 'deploy' }
-	},
-	{
-		screen: 'deployment',
-		name: 'all done',
-		path: `/deployments/${ROLLOUT}`,
-		t: 95,
-		reference: { s: 'deploy' }
-	},
-	{
-		screen: 'deployment',
-		name: 'pending catch-up',
-		path: `/deployments/${ROLLOUT}`,
-		t: 62,
-		reference: { s: 'deploy' }
-	},
-	{
-		screen: 'deployment',
-		name: 'diff expanded',
-		path: `/deployments/${ROLLOUT}`,
-		t: 10,
-		steps: [{ click: '.vrow', text: 'oracle-1' }],
-		reference: { s: 'deploy' }
-	},
-	{
-		screen: 'deployment',
-		name: 'diff loading',
-		path: `/deployments/${ROLLOUT}`,
-		t: 10,
-		net: [hold('**/api/machines/*/jobs/*/diff')],
-		steps: [{ click: '.vrow', text: 'oracle-1' }],
-		reference: null
-	},
-
-	// log
-	log('tailing', 'lab', 61, { live: 10 }),
-	log('scrolled up', 'lab', 61, {
-		steps: [{ scroll: '.logbody', top: 0 }, { advance: 3 }]
+	machine('every generation', 'lab', 10, {
+		steps: [{ click: 'button:has-text("generations")' }, { scroll: 1e5 }]
 	}),
-	log('finished ok', 'lab', 60),
-	log('finished failed', 'desktop-nixos', 88),
-	log('empty', 'lab', 62),
-	log('20k lines', 'lab', 61, { rewrite: [{ lines: 20_000 }], reference: null }),
+	machine('unknown', 'nowhere', 10),
 
-	// this device
-	device('no push', push.off, { net: [{ url: '**/api/push', status: 404, body: '' }] }),
-	device('Safari tab', push.install),
-	device('off', push.off),
-	device('asking', push.asking, { steps: [{ click: '.pb', text: 'Turn on' }] }),
-	device('denied', push.denied),
-	device('not in the list', push.uncommitted),
-	device('on', push.on),
-	device('changed', push.rotated),
-	device('turned off', push.on, { steps: [{ click: '.pb', text: 'Turn off' }] }),
-	device('list unreadable', push.on, {
+	// job
+	job('following', 'lab', 61, { live: 10, steps: [{ scroll: 1e5 }] }),
+	job('read from the top', 'lab', 61),
+	job('done', 'lab', 60),
+	job('failed', 'desktop-nixos', 88),
+	job('failed, at the error', 'desktop-nixos', 88, {
+		steps: [{ click: '.dock .btn, .tools .btn:has-text("error")' }]
+	}),
+	job('searched', 'desktop-nixos', 88, {
+		only: 'desktop',
+		steps: [{ fill: 'input[type=search]', text: 'zfs' }]
+	}),
+	job('searched', 'desktop-nixos', 88, {
+		only: 'phone',
+		steps: [
+			{ click: 'role=button[name="search the log"]' },
+			{ fill: 'input[type=search]', text: 'zfs' }
+		]
+	}),
+	job('what to show', 'lab', 61, {
+		only: 'phone',
+		steps: [{ click: 'role=button[name="what to show"]' }]
+	}),
+	job('one line', 'desktop-nixos', 88, { path: '/machines/desktop-nixos/jobs/88#L34' }),
+	job('waiting', 'lab', 62),
+	job('long log', 'lab', 45, { steps: [{ scroll: 2e5 }] }),
+	job('unread', 'lab', 60, {
+		net: [{ url: '**/api/machines/*/jobs/**', status: 502, body: 'lab did not answer' }]
+	}),
+	job('forgotten', 'lab', 3),
+
+	// orders
+	sheet('what to deploy'),
+	sheet('another branch', [{ select: 'dialog select', value: '…' }]),
+	sheet('previewing one machine', [
+		{ click: 'dialog fieldset button' },
+		{ click: 'dialog label:has-text("lab")' },
+		{ click: 'dialog >> role=radio[name="preview"]' }
+	]),
+	sheet('sending', [{ net: hold(CONTROL) }, { click: 'dialog footer .btn' }, { wait: 300 }]),
+	sheet('not sent', [
+		{ net: { url: CONTROL, status: 503, body: 'no machine answers' } },
+		{ click: 'dialog footer .btn' },
+		{ wait: 300 }
+	]),
+	{
+		screen: 'orders',
+		name: 'holding a reboot',
+		path: '/machines/oracle-1',
+		t: 10,
+		steps: [{ scroll: 1e5 }, { hold: '[data-act="reboot oracle-1"]', ms: 450, release: false }]
+	},
+	{
+		screen: 'orders',
+		name: 'a tap on what is held',
+		path: '/machines/oracle-1',
+		t: 10,
+		steps: [{ scroll: 1e5 }, { hold: '[data-act="reboot oracle-1"]', ms: 60 }, { wait: 250 }]
+	},
+
+	// settings
+	settings('no push', push.off, { net: [{ url: '**/api/push', status: 404, body: '' }] }),
+	settings('Safari tab', push.install),
+	settings('off', push.off),
+	settings('asking', push.asking, { steps: [{ click: 'text="turn on"' }] }),
+	settings('denied', push.denied),
+	settings('not in the list', push.uncommitted),
+	settings('on', push.on),
+	settings('changed', push.rotated),
+	settings('turned off', push.on, { steps: [{ click: 'text="turn off"' }] }),
+	settings('list unreadable', push.on, {
 		net: [{ url: '**/api/push', status: 503, body: 'the subscription list could not be read' }]
 	}),
+	settings('takes no orders', push.on, { net: [hello(false)] }),
 
 	// sign-in
 	{
@@ -419,38 +417,34 @@ export const STATES: State[] = [
 		name: 'off the tailnet',
 		path: '/signin',
 		t: 10,
-		net: [hello, ping.off],
-		steps: [{ wait: 500 }],
-		reference: { s: 'signin' }
+		net: [signin, ping.off],
+		steps: [{ wait: 500 }]
 	},
 	{
 		screen: 'signin',
 		name: 'signing',
 		path: '/signin',
 		t: 10,
-		net: [hello, ping.up, hold('**/auth/session')],
-		steps: [{ wait: 500 }],
-		reference: null
+		net: [signin, ping.up, hold('**/auth/session')],
+		steps: [{ wait: 500 }]
 	},
 	{
 		screen: 'signin',
 		name: 'signed in',
 		path: '/signin',
 		t: 10,
-		net: [hello, ping.up, session.ok],
+		net: [signin, ping.up, session.ok],
 		push: push.off,
-		steps: [{ wait: 500 }],
-		reference: { s: 'signedin' }
+		steps: [{ wait: 500 }]
 	},
 	{
 		screen: 'signin',
 		name: 'signed in, subscribed',
 		path: '/signin',
 		t: 10,
-		net: [hello, ping.up, session.ok],
+		net: [signin, ping.up, session.ok],
 		push: push.uncommitted,
-		steps: [{ wait: 500 }],
-		reference: null
+		steps: [{ wait: 500 }]
 	},
 	{
 		// signed in, then off the tailnet when the server stops taking the session
@@ -458,34 +452,31 @@ export const STATES: State[] = [
 		name: 'session expired',
 		path: '/signin',
 		t: 10,
-		net: [hello, ping.up, session.ok],
+		net: [signin, ping.up, session.ok],
 		steps: [
 			{ wait: 500 },
 			{ net: ping.off },
 			{ net: { url: STREAM, status: 401, body: '' } },
-			{ click: '.btn' },
+			{ click: '.btn.primary' },
 			{ wait: 500 }
-		],
-		reference: null
+		]
 	},
 	{
 		screen: 'signin',
 		name: 'grant refused',
 		path: '/signin',
 		t: 10,
-		net: [hello, ping.up, session.refused],
-		steps: [{ wait: 500 }],
-		reference: null
+		net: [signin, ping.up, session.refused],
+		steps: [{ wait: 500 }]
 	},
 
-	// all hosts down, over any screen, once this device has seen the fleet
+	// no machine answers, over any screen, once this device has seen the fleet
 	{
 		screen: 'down',
 		name: 'from cache',
 		path: '/',
 		t: 10,
-		steps: [{ wait: 1000 }, { net: down }, { reload: true }, { wait: 500 }],
-		reference: { s: 'offline' }
+		steps: [{ wait: 1000 }, { net: down }, { reload: true }, { wait: 5500 }]
 	},
 	{
 		// a first visit, where nothing on the device serves the app
@@ -493,8 +484,15 @@ export const STATES: State[] = [
 		name: 'from the worker',
 		path: '/',
 		t: 10,
-		net: [offlinePage],
-		reference: null
+		net: [offlinePage]
+	},
+	{
+		screen: 'down',
+		name: 'nothing kept',
+		path: '/',
+		t: 10,
+		net: [down],
+		steps: [{ wait: 500 }]
 	},
 	{
 		screen: 'down',
@@ -508,8 +506,7 @@ export const STATES: State[] = [
 			{ wait: 500 },
 			{ restore: API },
 			{ wait: 16_000 }
-		],
-		reference: null
+		]
 	}
 ];
 
@@ -523,7 +520,7 @@ export const slug = (s: string) => s.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
 export function cells(states = STATES): Cell[] {
 	return states.flatMap((state) =>
 		THEMES.flatMap((theme) =>
-			VIEWPORTS.flatMap((viewport) =>
+			VIEWPORTS.filter((v) => !state.only || state.only === v).flatMap((viewport) =>
 				MOTIONS.map((motion) => ({
 					id: [state.screen, slug(state.name), theme, viewport, motion].join('.'),
 					state,
