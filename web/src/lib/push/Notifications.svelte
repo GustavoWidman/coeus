@@ -30,6 +30,9 @@
 	let { name, signin = false }: { name: string; signin?: boolean } = $props();
 
 	const word = noun();
+	/** how long the app's worker gets to install before notifications are out of reach */
+	const INSTALLS = 10_000;
+	const sleep = (ms: number) => new Promise<null>((done) => setTimeout(done, ms, null));
 	const supported = 'PushManager' in window && 'serviceWorker' in navigator;
 	const permission = () => ('Notification' in window ? Notification.permission : 'default');
 
@@ -45,12 +48,18 @@
 	/** the subscription has been read, or there is none to read */
 	let read = $state(!supported);
 	let copied = $state(false);
-	let registration: ServiceWorkerRegistration | null = null;
+	let registration = $state.raw<ServiceWorkerRegistration | null>(null);
 	/** the served key, decoded while the screen opens so a tap subscribes at once */
 	let key: Uint8Array<ArrayBuffer> | null = null;
 	let gone = false;
 
-	const c: Control = $derived(read ? control(server, browser, mine, local) : { kind: 'loading' });
+	const c: Control = $derived(
+		!read
+			? { kind: 'loading' }
+			: supported && !registration
+				? { kind: 'unready' }
+				: control(server, browser, mine, local)
+	);
 	const edit = $derived(server.kind === 'ok' ? server.push.edit : null);
 
 	async function ask() {
@@ -79,7 +88,8 @@
 
 	async function start() {
 		if (!supported) return;
-		registration = await navigator.serviceWorker.ready;
+		registration = await Promise.race([navigator.serviceWorker.ready, sleep(INSTALLS)]);
+		if (!registration) return void (read = true);
 		const [sub, was] = await Promise.all([
 			registration.pushManager.getSubscription(),
 			changed.read()
@@ -194,7 +204,7 @@
 			case 'off':
 				return ['off', 'Get told how each deploy went, and when a machine is in trouble.'];
 			case 'asking':
-				return ['asking', 'Allow notifications in the prompt.'];
+				return ['waiting for you', 'Allow notifications in the prompt.'];
 			case 'denied':
 				return [
 					'blocked',
@@ -207,6 +217,8 @@
 					'only in the Home Screen app',
 					'In Safari tap Share, Add to Home Screen, and open coeus from there.'
 				];
+			case 'unready':
+				return ['not ready yet', 'coeus is still installing itself. Open it again in a minute.'];
 			case 'uncommitted':
 				return ['one step left', 'Add this to the subscription list and deploy it.'];
 			case 'stale':
@@ -238,7 +250,7 @@
 						</p>
 						<p class="sub">{says[1]}</p>
 					{:else}
-						<p class="sub">asking</p>
+						<p class="sub slow">asking this {word}</p>
 					{/if}
 				</div>
 				{#if c.kind === 'off' || c.kind === 'asking'}

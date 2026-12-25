@@ -51,7 +51,7 @@
 			<Seg
 				label="appearance"
 				options={[
-					{ value: 'system', name: 'like the system' },
+					{ value: 'system', name: 'system' },
 					{ value: 'light', name: 'light' },
 					{ value: 'dark', name: 'dark' }
 				]}
@@ -70,7 +70,7 @@
 		<h2>orders</h2>
 		<p>
 			{#if !orders.known}
-				<span class="sub">asking</span>
+				<span class="sub slow">asking the server</span>
 			{:else if orders.on}
 				Deploys, rollbacks and reboots are sent over the tailnet, signed by this {word}.
 			{:else}
