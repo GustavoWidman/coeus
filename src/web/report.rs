@@ -244,6 +244,15 @@ impl Words {
     }
 
     pub fn push(&mut self, line: u64, text: &str) {
+        // autoconf ends a complaint in a colon and says what it is about in
+        // the line after
+        for said in self.telling.iter_mut().flatten() {
+            let rest = text.trim().trim_start_matches("*** ");
+            let told = said.text.trim_end();
+            if said.nth + 1 == self.printed && told.ends_with(':') && !rest.is_empty() {
+                said.text = format!("{told} {rest}");
+            }
+        }
         let said = Said {
             nth: self.printed,
             line,

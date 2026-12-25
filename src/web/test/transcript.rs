@@ -391,6 +391,26 @@ fn an_error_told_before_its_build_stops_ends_it_once() {
     assert_eq!(cause(&report).why.as_deref(), Some("fatal: no steel"));
 }
 
+#[test]
+fn a_complaint_that_ends_in_a_colon_goes_on_in_the_next_line() {
+    let mut log = Log::started();
+    log.phase(Phase::Building);
+    let id = log.builds("sprocket-1.2");
+    log.output(id, "checking whether modules can be built... no");
+    log.output(id, "configure: error: ");
+    log.output(id, "\t*** Unable to build an empty module.");
+    log.output(id, "\t");
+    log.tells(true, "sprocket-1.2", 1, &[]);
+    log.broke(id);
+    log.fail(Phase::Building, &cannot_build("sprocket-1.2"));
+    let (_, report) = read(&log.frames);
+
+    assert_eq!(
+        cause(&report).why.as_deref(),
+        Some("configure: error: Unable to build an empty module.")
+    );
+}
+
 const MISSING: &str = "error:\n       … while calling the 'head' builtin\n         at /nix/store/00000000000000000000000000000004-source/lib/attrsets.nix:1696:13:\n         1695|           if pred here values then\n         1696|             head values\n             |             ^\n\n       (stack trace truncated; use '--show-trace' to show the full, detailed trace)\n\n       error: attribute 'sproket' missing\n       at /nix/store/00000000000000000000000000000005-source/hosts/harbor.nix:12:5:\n           11|   environment.systemPackages = [\n           12|     pkgs.sproket\n             |     ^\n       Did you mean sprocket?";
 
 #[test]
