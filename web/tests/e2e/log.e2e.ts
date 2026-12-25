@@ -143,6 +143,47 @@ test('a search steps from match to match', async ({ open, isMobile }) => {
 	await expect(count).toHaveText(/^2 of \d+$/);
 	await field.fill('no such words');
 	await expect(count).toHaveText('none');
+
+	// looked for no more, the log stands where the last match was
+	await field.fill('zfs');
+	await field.press('Enter');
+	const at = page.locator('.line', { has: page.locator('mark.at') }).first();
+	const line = Number(await at.getAttribute('data-line'));
+	await field.fill('');
+	const near = () =>
+		lines(page).evaluateAll((all) =>
+			all
+				.filter((l) => l.getBoundingClientRect().bottom > 0)
+				.filter((l) => l.getBoundingClientRect().top < innerHeight)
+				.map((l) => Number((l as HTMLElement).dataset.line))
+		);
+	await expect(page.locator('mark')).toHaveCount(0);
+	const seen = await near();
+	expect(Math.min(...seen)).toBeLessThanOrEqual(line);
+	expect(Math.max(...seen)).toBeGreaterThanOrEqual(line);
+});
+
+test('an address with a line of the log that is open goes to it', async ({ open }) => {
+	const page = await open(FAILED, 10);
+	await expect(lines(page).first()).toBeAttached();
+	await page.evaluate(() => (location.hash = '#L60'));
+	const picked = page.locator('.line.picked');
+	await expect(picked).toHaveAttribute('data-line', '59');
+	await expect(picked).toBeInViewport();
+});
+
+test('the arrows take the log back through its silent stretches', async ({ open }) => {
+	const page = await open(FAILED, 10);
+	await expect(lines(page).first()).toBeAttached();
+	const time = page.getByRole('slider', { name: 'time in the log' });
+	await time.focus();
+	await page.keyboard.press('ArrowRight');
+	const now = async () => Number(await time.getAttribute('aria-valuenow'));
+	const max = Number(await time.getAttribute('aria-valuemax'));
+	for (let i = 0; i < 70; i++) await page.keyboard.press('ArrowRight');
+	await expect.poll(now).toBeGreaterThan(max * 0.8);
+	for (let i = 0; i < 70; i++) await page.keyboard.press('ArrowLeft');
+	await expect.poll(now).toBeLessThan(max * 0.1);
 });
 
 test('the lines of one build can be read alone', async ({ open, isMobile }) => {

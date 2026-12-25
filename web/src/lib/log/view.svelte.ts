@@ -51,6 +51,8 @@ export class View {
 	private stood = 0;
 	/** a line asked for before it was read */
 	private sought: number | null = null;
+	/** the line the match stood at is on, or from where it was looked for */
+	private match = 0;
 	private el: HTMLElement | null = null;
 	private char = 7.8;
 
@@ -134,6 +136,9 @@ export class View {
 
 	private changed() {
 		this.version++;
+		const { hits } = this.listing;
+		const next = hits.findIndex((line) => line >= this.match);
+		this.hit = next < 0 ? hits.length - 1 : next;
 		this.look();
 	}
 
@@ -180,10 +185,10 @@ export class View {
 		this.scroll(y - top - (innerHeight - top - bottom) * EYE + this.listing.row / 2);
 	}
 
-	/** to the first line printed at a moment or after it */
-	seek(at: Ms) {
-		const { lines } = this.listing;
-		if (!lines.length) return;
+	/** to the first line printed at a moment or after it, or going `back` the last one before it */
+	seek(at: Ms, back = false) {
+		const { lines, shown } = this.listing;
+		if (!shown.length) return;
 		if (!this.job.over && at > lines[lines.length - 1].at) return void this.follow();
 		let lo = 0;
 		let hi = lines.length;
@@ -192,7 +197,9 @@ export class View {
 			if (lines[mid].at < at) lo = mid + 1;
 			else hi = mid;
 		}
-		this.to(Math.min(lo, lines.length - 1));
+		let place = Math.min(this.listing.placeOf(lo), shown.length - 1);
+		while (back && place > 0 && lines[shown[place]].at > at) place--;
+		this.to(shown[place]);
 	}
 
 	/** to a line, which stays picked out, with whatever hides it put away, once it is read */
@@ -226,18 +233,21 @@ export class View {
 
 	/** looks for something, standing at the first match from where the page is */
 	search(query: string) {
+		const line = this.reading;
+		this.match = line;
 		this.set({ query });
 		const { hits } = this.listing;
-		const next = hits.findIndex((line) => line >= this.reading);
-		this.hit = hits.length ? Math.max(0, next) : -1;
-		if (this.hit >= 0) void tick().then(() => this.to(hits[this.hit]));
+		if (this.hit < 0) return this.keep(line);
+		this.match = hits[this.hit];
+		void tick().then(() => this.to(this.match));
 	}
 
 	step(by: 1 | -1) {
 		const { hits } = this.listing;
 		if (!hits.length) return;
 		this.hit = (this.hit + by + hits.length) % hits.length;
-		this.to(hits[this.hit]);
+		this.match = hits[this.hit];
+		this.to(this.match);
 	}
 
 	/** the next stretch of errors after the line picked, round to the first */

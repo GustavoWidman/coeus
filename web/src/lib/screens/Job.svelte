@@ -4,6 +4,7 @@
 	the clock, which takes it anywhere else.
 -->
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import Act from '#lib/control/Act.svelte';
 	import { again, cancel, orders, retry } from '#lib/control/orders.svelte.ts';
 	import { job as jobs } from '#lib/data/job.svelte.ts';
@@ -21,8 +22,8 @@
 		usual,
 		went
 	} from '#lib/derive/job.ts';
-	import { past } from '#lib/derive/machine.ts';
-	import { also, kind, origin, title } from '#lib/derive/source.ts';
+	import { past, unheard } from '#lib/derive/machine.ts';
+	import { also, changes, kind, origin, title } from '#lib/derive/source.ts';
 	import Glyph from '#lib/dial/Glyph.svelte';
 	import JobDial from '#lib/dial/JobDial.svelte';
 	import MiniDial from '#lib/dial/MiniDial.svelte';
@@ -45,7 +46,7 @@
 	import Ruler from '#lib/track/Ruler.svelte';
 	import Scrub from '#lib/track/Scrub.svelte';
 	import { width } from '#lib/ui/width.svelte.ts';
-	import type { Hostname } from '#lib/wire/types.ts';
+	import type { DeploymentView, Hostname } from '#lib/wire/types.ts';
 
 	// the screen is made anew for another job
 	const { host, job: id, line } = nav.route as Extract<Route, { screen: 'job' }>;
@@ -61,18 +62,21 @@
 		return known(host, id) ?? told ?? null;
 	});
 	const usually = $derived(usual(card?.state ? past(card.state) : []));
-	const reading = $derived(job && read(job, fleet.progress[on], usually, now.ms));
-	const is = $derived(job ? stateOf(job) : 'waiting');
+	const lost = $derived(unheard(card, job));
+	/** its clock stands where its machine was last heard of */
+	const at = $derived(lost ?? now.ms);
+	const reading = $derived(job && !lost ? read(job, fleet.progress[on], usually, at) : null);
+	const is = $derived(!job ? 'waiting' : lost ? 'unreachable' : stateOf(job));
 	const live = $derived(is === 'running');
 	const builds = $derived(data.report?.builds ?? []);
 
 	const started = $derived(job?.phases[0]?.started_at ?? job?.started_at ?? 0);
 	const stretch = reach();
 	const axis: Axis = $derived.by(() => {
-		const took = Math.max(1000, (job?.finished_at ?? now.ms) - started);
+		const took = Math.max(1000, (job?.finished_at ?? at) - started);
 		return { from: started, to: started + stretch(took + (reading?.left ?? 0), live) };
 	});
-	const bars = $derived(job ? segments(job, reading, usually, now.ms) : []);
+	const bars = $derived(job ? segments(job, reading, usually, at) : []);
 	let wide = $state(600);
 
 	let clocks = $state(0);
@@ -80,10 +84,16 @@
 	const view = new View(data, () =>
 		width.phone ? { top: 52, bottom: 116 } : { top: clocks + tools, bottom: 0 }
 	);
-	const at = $derived(view.reached ? view.at : null);
+	const stands = $derived(view.reached ? view.at : null);
 
 	// an address that names a line opens the log there
 	if (line !== undefined && !nav.returned) view.pick(line, true);
+	const here = nav.route;
+	$effect(() => {
+		const to = nav.route;
+		if (to !== here && to.screen === 'job' && to.line !== undefined && !nav.returned)
+			untrack(() => view.pick(to.line!, true));
+	});
 
 	let searching = $state(false);
 	let search = $state<Search>();
@@ -108,9 +118,22 @@
 	const lines = $derived.by(() => {
 		if (!job) return null;
 		if (reading) return { state: doing(reading), after: `, ${eta(reading)}` };
+		if (lost) return { state: `lost touch with ${host}`, after: ` ${ago(lost, now.ms)}` };
 		if (is === 'waiting') return { state: 'waiting for its turn', after: '' };
 		const when = job.finished_at === null ? '' : `, ${ago(job.finished_at, now.ms)}`;
 		return { state: went(job, now.ms), after: when };
+	});
+	/** running it again would take the machine back, not where it is */
+	const older = $derived(
+		!!job &&
+			changes(job.action) &&
+			(job.source.kind === 'generation' || card?.state?.last_deploy?.id !== id)
+	);
+	/** what a machine catches up with is no order of its own, but part of the one it missed */
+	const order = $derived.by(() => {
+		if (job?.origin.kind !== 'follow') return job?.order;
+		const has = (d: DeploymentView) => d.rows.some((r) => r.host === host && r.job?.id === id);
+		return fleet.deployments.find(has)?.order;
 	});
 	const fetched = $derived(data.report?.downloads);
 </script>
@@ -130,8 +153,8 @@
 				disabled={reading?.phase === 'activating' || reading?.phase === 'verifying'}
 				hold
 			/>
-		{:else if !wrong && again(job.source)}
-			<Act act="again {host} {id}" label="run it again" run={() => retry(on, job)} />
+		{:else if !lost && !wrong && again(job.source)}
+			<Act act="again {host} {id}" label="run it again" run={() => retry(on, job)} hold={older} />
 		{/if}
 	{/if}
 {/snippet}
@@ -146,7 +169,7 @@
 	{:else}
 		<header>
 			{#if !width.phone}
-				<MiniDial segments={bars} text={job ? clock(elapsed(job, now.ms)) : ''} size={112} />
+				<MiniDial segments={bars} text={job ? clock(elapsed(job, at)) : ''} size={112} />
 			{/if}
 			<div class="what">
 				<h1><a href={href({ screen: 'machine', host })}>{host}</a>, job {id}</h1>
@@ -156,9 +179,12 @@
 						<span><b class:run={live}>{lines.state}</b>{lines.after}</span>
 					</p>
 					<p class="sub">
-						<a class="in" href={href({ screen: 'deployment', order: job.order })}>
-							{title(job.source, fleet.commits)}
-						</a>{#if also(job.source, fleet.commits)}, <span class="mono">
+						{#if order}<a class="in" href={href({ screen: 'deployment', order })}>
+								{title(job.source, fleet.commits)}
+							</a>{:else}{title(
+								job.source,
+								fleet.commits
+							)}{/if}{#if also(job.source, fleet.commits)}, <span class="mono">
 								{also(job.source, fleet.commits)}
 							</span>{/if}
 					</p>
@@ -210,20 +236,20 @@
 						<div class="grid">
 							<span class="sub">time</span>
 							<div bind:clientWidth={wide}>
-								<Scrub {axis} {at} seek={(t) => view.seek(t)}>
-									<Ruler {axis} width={wide} now={at ?? (live ? now.ms : null)} />
+								<Scrub {axis} at={stands} seek={(t, back) => view.seek(t, back)}>
+									<Ruler {axis} width={wide} now={stands ?? (live ? now.ms : null)} />
 									<Bar {axis} segments={bars} width={wide} />
-									{#if at !== null}
+									{#if stands !== null}
 										<span
 											class="here"
-											style:left="{(100 * (at - axis.from)) / (axis.to - axis.from)}%"
+											style:left="{(100 * (stands - axis.from)) / (axis.to - axis.from)}%"
 										>
-											{clock(at - axis.from)}
+											{clock(stands - axis.from)}
 										</span>
 									{/if}
 								</Scrub>
 							</div>
-							<b class="took">{clock(elapsed(job, now.ms))}</b>
+							<b class="took">{clock(elapsed(job, at))}</b>
 						</div>
 					</div>
 					{#if builds.length}
@@ -231,7 +257,7 @@
 							<Builds
 								{axis}
 								{builds}
-								now={now.ms}
+								now={at}
 								picked={view.show.from}
 								pick={(from) => view.set({ from })}
 							/>
@@ -250,7 +276,7 @@
 					: 'It never started, so it has no log.'}
 			</p>
 		{:else}
-			{#if data.problem}<p class="block sub">{data.problem}</p>
+			{#if data.problem}<p class="block sub">It could not be read: {data.problem}.</p>
 			{:else}<p class="block sub slow">reading the job</p>{/if}
 		{/if}
 	{/if}

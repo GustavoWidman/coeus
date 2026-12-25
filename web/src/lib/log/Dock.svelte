@@ -98,7 +98,7 @@
 		{/if}
 	</div>
 	<div class="time" bind:clientWidth={width}>
-		<Scrub {axis} {at} seek={(t) => view.seek(t)}>
+		<Scrub {axis} {at} seek={(t, back) => view.seek(t, back)}>
 			<div class="hold"><Bar {axis} {segments} {width} thin /></div>
 		</Scrub>
 	</div>

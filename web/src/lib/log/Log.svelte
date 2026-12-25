@@ -157,7 +157,7 @@
 	</div>
 	<p class="end">
 		{#if view.job.problem && !view.job.over}
-			{view.job.problem}
+			The log stopped coming: {view.job.problem}.
 		{:else if !view.job.ready}
 			reading the log
 		{:else if view.job.over}
