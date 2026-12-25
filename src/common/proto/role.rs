@@ -5,8 +5,8 @@ use super::Packet;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     Full,
-    /// may watch the machine and read its history, generations and logs,
-    /// and nothing that makes the daemon do work
+    /// may watch the machine and read its vitals, history, generations, logs
+    /// and commits, and nothing that makes the daemon do work
     Read,
 }
 
@@ -19,7 +19,10 @@ impl Role {
             Self::Read => match packet {
                 Packet::WatchRequest(_)
                 | Packet::HistoryRequest(_)
-                | Packet::GenerationsRequest(_) => true,
+                | Packet::GenerationsRequest(_)
+                | Packet::VitalsRequest(_)
+                // reads clones nix already made, one lookup at a time
+                | Packet::CommitsRequest(_) => true,
                 // a drawn attach spawns nix-output-monitor on the daemon
                 Packet::AttachRequest(request) => request.terminal.is_none(),
                 // resolving fetches git, and catching up can start a job
@@ -49,7 +52,9 @@ impl Role {
                 | Packet::AttachEnded(_)
                 | Packet::HistoryResponse(_)
                 | Packet::AttachScreen(_)
+                | Packet::CommitsResponse(_)
                 | Packet::GenerationsResponse(_)
+                | Packet::VitalsResponse(_)
                 | Packet::Ack(_) => false,
             },
         }

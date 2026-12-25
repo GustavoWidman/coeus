@@ -74,6 +74,11 @@ pub enum Packet {
     #[packet(id = 0x0209, type = AttachResize)]
     AttachResize,
 
+    #[packet(id = 0x0210, type = CommitsRequest)]
+    CommitsRequest,
+    #[packet(id = 0x0211, type = CommitsResponse)]
+    CommitsResponse,
+
     #[packet(id = 0x0300, type = GenerationsRequest)]
     GenerationsRequest,
     #[packet(id = 0x0301, type = GenerationsResponse)]
@@ -82,4 +87,8 @@ pub enum Packet {
     RebootRequest,
     #[packet(id = 0x0303, type = Ack)]
     Ack,
+    #[packet(id = 0x0304, type = VitalsRequest)]
+    VitalsRequest,
+    #[packet(id = 0x0305, type = VitalsResponse)]
+    VitalsResponse,
 }
