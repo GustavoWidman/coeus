@@ -22,10 +22,12 @@ use crate::{
     cli::{exit::Exit, local_hostname},
     client::{Fleet, Tailnet, Targets},
     common::model::Hostname,
-    config::{Endpoint, Key, SigninSettings, WebSettings},
+    config::{ClientSettings, Endpoint, Key, SigninSettings, WebSettings},
     web::{
         connector::{self, Timing},
+        control::{self, Control},
         fixture::{Fixture, Scenario},
+        orders::Orders,
         push::Push,
         ready,
         session::Sessions,
@@ -79,13 +81,14 @@ impl WebArgs {
         let settings = WebSettings::load(config.unwrap_or(Path::new(WebSettings::PATH)))?;
         let web = &settings.web;
         let sessions = Arc::new(Sessions::load(&web.session_key_file, web.session_days)?);
-        let signin = Signin {
+        let policy = Policy {
+            capability: web.signin.capability.clone(),
+            logins: web.signin.logins.clone(),
+        };
+        let mut signin = Signin {
             sessions: sessions.clone(),
             whois: Whois::tailscale(),
-            policy: Policy {
-                capability: web.signin.capability.clone(),
-                logins: web.signin.logins.clone(),
-            },
+            policy: policy.clone(),
             origin: web.public_origin.clone(),
         }
         .router()?;
@@ -98,6 +101,21 @@ impl WebArgs {
         let served_by = local_hostname()
             .parse::<Hostname>()
             .wrap_err("this machine's hostname is not a valid name")?;
+        let daemon = local_daemon(&settings.client, &served_by);
+
+        // the fleet key goes into the fleet that takes orders and no further
+        if let Some(control) = &web.control {
+            let key = control::key(control, &key, &settings.client, &daemon).await?;
+            let fleet = Fleet::new(settings.client.clone(), key, targets.clone());
+            let control = Control {
+                sessions: sessions.clone(),
+                whois: Whois::tailscale(),
+                policy,
+                origin: web.public_origin.clone(),
+                orders: Orders::Live(fleet),
+            };
+            signin = signin.merge(control.router()?);
+        }
 
         let fleet = Fleet::new(settings.client.clone(), key.clone(), targets);
         let source = Source::Live(fleet.clone());
@@ -112,6 +130,7 @@ impl WebArgs {
                     signin: web.signin.urls.clone(),
                 },
                 push: web.push.clone().map(Push::Live),
+                control: web.control.is_some(),
             },
         );
         source.feed(site.inputs.clone());
@@ -125,7 +144,7 @@ impl WebArgs {
         let tunnel = match &web.tunnel {
             Some(tunnel) => {
                 let config = connector::configure(tunnel, socket)?;
-                let ready = watch_readiness(&settings, key, &served_by);
+                let ready = watch_readiness(&settings, key, daemon);
                 let program = tunnel.cloudflared.clone();
                 let stop = stop.clone();
                 Some(tokio::spawn(async move {
@@ -251,20 +270,20 @@ fn bind(socket: &Path) -> Result<UnixListener> {
     Ok(listener)
 }
 
-/// probes whether this machine can serve, its own coeusd reached over IPv4
-/// loopback with the read-only key, and says so in the receiver
-fn watch_readiness(
-    settings: &WebSettings,
-    key: Key,
-    served_by: &Hostname,
-) -> watch::Receiver<bool> {
+/// this machine's own coeusd, over IPv4 loopback
+fn local_daemon(client: &ClientSettings, served_by: &Hostname) -> Endpoint {
+    Endpoint {
+        host: "127.0.0.1".to_owned(),
+        port: client.endpoint(served_by).port,
+    }
+}
+
+/// probes whether this machine can serve, its own coeusd at `daemon` reached
+/// with the read-only key, and says so in the receiver
+fn watch_readiness(settings: &WebSettings, key: Key, daemon: Endpoint) -> watch::Receiver<bool> {
     let (sender, receiver) = watch::channel(false);
     let client = settings.client.clone();
     let readiness = settings.web.readiness.clone();
-    let daemon = Endpoint {
-        host: "127.0.0.1".to_owned(),
-        port: client.endpoint(served_by).port,
-    };
     tokio::spawn(async move {
         ready::watch(readiness, || ready::probe(&client, &daemon, &key), sender).await;
     });

@@ -8,13 +8,17 @@
 //! and serves the built web app beside them ([site]), from the real fleet or a
 //! simulated one ([fixture]). while the host can serve ([ready]) it connects
 //! to the cloudflare tunnel that brings visitors to it ([connector]).
+//! browsers sign in ([signin]), and order things if the owner lets them
+//! ([control], [orders]), on the tailnet alone.
 
 pub mod connector;
+pub mod control;
 pub mod derive;
 pub mod fixture;
 pub mod fleet;
 pub mod jobs;
 pub mod logs;
+pub mod orders;
 pub mod push;
 pub mod ready;
 pub mod session;

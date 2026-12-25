@@ -54,6 +54,8 @@ pub struct Settings {
     /// what `/api/push` answers; without it, 404, and the app offers no
     /// notifications
     pub push: Option<Push>,
+    /// whether the sign-in addresses take orders ([super::control])
+    pub control: bool,
 }
 
 /// the site, and where the aggregator takes what the machines say
@@ -73,6 +75,7 @@ struct App {
     served_by: Hostname,
     access: Access,
     push: Option<Push>,
+    control: bool,
 }
 
 type Shared = Arc<App>;
@@ -97,6 +100,7 @@ impl Site {
             served_by: settings.served_by,
             access: settings.access,
             push: settings.push,
+            control: settings.control,
         });
 
         let api = Router::new()
@@ -146,7 +150,7 @@ async fn hello(State(app): State<Shared>) -> Json<Hello> {
         signin,
         build: app.build.clone(),
         schema: SCHEMA,
-        control: false,
+        control: app.control,
     })
 }
 

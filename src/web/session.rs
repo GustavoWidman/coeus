@@ -9,7 +9,9 @@
 //! first two parts))>`. proof: `Coeus-Proof: <ms>.<b64url(r || s)>`, signed
 //! over `coeus-req-v1\n<METHOD>\n<path?query>\n<ms>\n<b64url(sha256(token))>`.
 //! a captured proof replays only within [WINDOW], on the same path and
-//! method, which every host can check without sharing nonces.
+//! method, which every host can check without sharing nonces. a request that
+//! changes something signs its body's digest in the path, and its host takes
+//! what was signed only once ([super::control]).
 
 use std::{fmt, path::Path, str::FromStr, time::Duration};
 
@@ -75,6 +77,15 @@ pub struct DeviceKey(VerifyingKey);
 pub struct Proof {
     pub ts: Timestamp,
     pub sig: Signature,
+}
+
+/// a request a session vouches for
+pub struct Proven {
+    pub claims: SessionClaims,
+    pub ts: Timestamp,
+    /// what the browser signed. the signature itself does not name the
+    /// request: anyone can turn a P-256 signature into another valid one
+    pub message: Vec<u8>,
 }
 
 /// a session [Sessions::issue] made
@@ -195,6 +206,19 @@ impl Sessions {
         headers: &HeaderMap,
         now: Timestamp,
     ) -> Result<SessionClaims, Refused> {
+        self.prove(method, path_and_query, headers, now)
+            .map(|proven| proven.claims)
+    }
+
+    /// [Sessions::authenticate], with what was signed, for a host that takes
+    /// a request once
+    pub fn prove(
+        &self,
+        method: &Method,
+        path_and_query: &str,
+        headers: &HeaderMap,
+        now: Timestamp,
+    ) -> Result<Proven, Refused> {
         let token = headers
             .get(header::AUTHORIZATION)
             .ok_or(Refused::Missing)?
@@ -214,7 +238,11 @@ impl Sessions {
         fresh(proof.ts, now)?;
         let message = Proof::message(method, path_and_query, proof.ts, token);
         match claims.key.verifies(&message, &proof.sig) {
-            true => Ok(claims),
+            true => Ok(Proven {
+                claims,
+                ts: proof.ts,
+                message,
+            }),
             false => Err(Refused::Unproven),
         }
     }
