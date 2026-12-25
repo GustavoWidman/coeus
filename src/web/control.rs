@@ -11,7 +11,9 @@
 //!   the browser that made it.
 //! - a request caught on its way: what is signed names the body, and is taken
 //!   once. this host forgets what it took when it restarts, so it takes
-//!   nothing signed before it started.
+//!   nothing signed before it started. a clock that runs ahead signs for
+//!   later, so what such a device sent just before a restart is taken again,
+//!   from that device alone.
 //! - a page on another origin: it holds no session key, and CORS lets it
 //!   neither send the headers nor read the answer.
 //! - another tailnet user, a tagged node, a session signed with a leaked

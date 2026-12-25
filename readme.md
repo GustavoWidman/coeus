@@ -350,7 +350,7 @@ orders go to `POST /control` on the sign-in site, which only answers on tailnet 
 
 a deployment gets its id on the phone, and a machine never runs the same id twice, so sending one again, even through another serving host, does nothing. a rollback, a reboot and a cancel want the button held down for most of a second, since a pocket can tap but it rarely holds. away from the tailnet the app still shows everything and says why it can't order.
 
-two things to know before you turn it on. whoever controls the public hostname decides what code your signed-in browser runs, and that code can sign an order: turn control on only if you trust your cloudflare account as much as your fleet key. and a device you take out of the tailnet policy can still order for up to a minute, which is how long an answer from tailscale is remembered.
+a few things to know before you turn it on. whoever controls the public hostname decides what code your signed-in browser runs, and that code can sign an order. the cloudflared that coeus web starts runs as the same user, so it can read the key too. turn control on only if you trust your cloudflare account as much as your fleet key. tailscale vouches for a device, not for the person holding it, so grant access to phones and laptops that are yours alone and not to a box other people or containers use. and a device you take out of the tailnet policy can still order for up to a minute, which is how long an answer from tailscale is remembered.
 
 ### serving it
 
