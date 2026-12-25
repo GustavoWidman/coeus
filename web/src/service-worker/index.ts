@@ -25,9 +25,24 @@ const OFFLINE = '/offline.html';
 const PRECACHE = [SHELL, ...FILES];
 const precached = new Set(PRECACHE);
 
-sw.addEventListener('install', (event) => {
-	event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)));
-});
+/**
+ * While the hosts move from one build to the next, the page and its files may come from two of
+ * them. A page that names files of another build would never open again, so the whole build is
+ * tried anew at the next update instead.
+ */
+async function install() {
+	const cache = await caches.open(CACHE);
+	const [page] = await Promise.all([
+		fetch(SHELL, { cache: 'no-store' }),
+		cache.addAll(PRECACHE.filter((path) => path !== SHELL))
+	]);
+	const named = (await page.clone().text()).match(/\/_app\/[\w./-]+/g) ?? [];
+	if (!page.ok || !named.every((path) => precached.has(path)))
+		throw new Error('the page is of another build');
+	await cache.put(SHELL, page);
+}
+
+sw.addEventListener('install', (event) => event.waitUntil(install()));
 
 sw.addEventListener('activate', (event) => {
 	const old = (key: string) => key.startsWith('coeus-') && key !== CACHE;
