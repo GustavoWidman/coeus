@@ -4,33 +4,28 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 		<meta name="robots" content="noindex" />
-		<title>coeus · offline</title>
+		<title>no machine answers, coeus</title>
 		<link rel="icon" href="@icon@" type="image/svg+xml" />
 		@style@
 	</head>
 	<body>
 		<main>
-			<p class="wm">coeus</p>
-			<h1>No coeus host answered</h1>
-			<p class="sub">
-				None of the hosts that serve this dashboard is connected. A host disconnects when it loses
-				the tailnet or its coeusd stops answering, and this page reloads as soon as one is back.
+			<svg viewBox="-100 -100 200 200" aria-hidden="true">
+				<circle r="88" pathLength="120" />
+				<g id="hand"><path d="M0-94V-70" /></g>
+			</svg>
+			<h1>No machine answers</h1>
+			<p>
+				Every machine that serves coeus is off, away from the tailnet, or not running coeus. This
+				page opens the fleet by itself once one is back.
 			</p>
-			<div class="retry">
-				<span>retrying every 15s</span>
-				<div class="line"><i></i></div>
-			</div>
-			<p class="probe"><i class="dot"></i><span id="ago">no answer · checked just now</span></p>
-
-			<h2 class="lbl">Serving hosts<hr /><span class="v">@count@</span></h2>
-			<ul class="hosts">@hosts@</ul>
-
-			<h2 class="lbl">From the tailnet<hr /></h2>
+			<p class="mute" id="asked">asked just now</p>
+			<p class="mute hosts">served by <span>@hosts@</span></p>
 			<div class="cmd">
 				<code id="cmd">coeus status @all</code>
 				<button id="copy" type="button">copy</button>
 			</div>
-			<p class="note">what every machine runs, its generation and its last job</p>
+			<p class="mute">In a terminal on the tailnet, it tells how each machine is.</p>
 		</main>
 		@script@
 	</body>
