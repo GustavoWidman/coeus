@@ -3,8 +3,9 @@
  *
  *   bun scripts/icons.ts            (from web/)
  *
- * The mark is the wordmark's ring (`.wm::before` in app.css) drawn large: a ring, a gap and
- * a center dot, in the light background color on an ink tile. Rasterizing goes through
+ * The mark is the ring beside the wordmark, a machine's glyph when all is well
+ * (`src/lib/dial/Glyph.svelte`), drawn large: a ring, a gap and a center dot, in the light
+ * background color on an ink tile. Rasterizing goes through
  * Chromium; set CHROMIUM to a browser binary when the Playwright-managed one is not
  * installed.
  */
@@ -18,8 +19,8 @@ const INK = '#141413';
 const BG = '#f6f6f3';
 
 /**
- * The tile, with the ring's outer diameter at `size` of it. In the wordmark's 9 px box the
- * ring's border is 1.4 px and the dot's radius 1.1 px.
+ * The tile, with the ring's outer diameter at `size` of it. In a box of 9 the ring's border is
+ * 1.4 and the dot's radius 1.1.
  */
 function icon({ corner, size }: { corner: number; size: number }) {
 	const u = (512 * size) / 9;
