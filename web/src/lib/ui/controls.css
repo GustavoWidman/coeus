@@ -1,0 +1,97 @@
+/* Buttons and the like, set the same wherever they stand. */
+.btn {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 7px;
+	min-height: var(--ctl);
+	padding: 0 14px;
+	border-radius: var(--r1);
+	box-shadow: inset 0 0 0 1px var(--rule2);
+	font-weight: 500;
+	white-space: nowrap;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+	transition: transform var(--t1) var(--e);
+}
+
+.btn:active {
+	transform: scale(0.97);
+}
+
+.btn.primary {
+	background: var(--ink);
+	color: var(--on-ink);
+	box-shadow: none;
+}
+
+.btn:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+/* a button that is only its icon */
+.ib {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: var(--ctl);
+	height: var(--ctl);
+	border-radius: var(--r1);
+	transition: transform var(--t1) var(--e);
+}
+
+.ib:active {
+	transform: scale(0.94);
+}
+
+.ib:disabled {
+	opacity: 0.3;
+	cursor: default;
+}
+
+kbd {
+	font: 500 12px/1 var(--f);
+	color: var(--mute);
+	border: 1px solid var(--rule2);
+	border-radius: 5px;
+	padding: 3px 5px;
+	min-width: 20px;
+	text-align: center;
+}
+
+dialog {
+	border: 0;
+	margin: auto;
+	max-width: none;
+	max-height: none;
+	color: var(--ink);
+	background: var(--panel);
+}
+
+dialog::backdrop {
+	background: var(--scrim);
+}
+
+@media (hover: hover) {
+	.btn:hover,
+	.ib:hover:not(:disabled) {
+		background: var(--press);
+	}
+
+	.btn.primary:hover {
+		background: var(--ink2);
+	}
+
+	.in:hover {
+		text-decoration-color: currentColor;
+	}
+}
+
+@media (max-width: 820px) {
+	kbd {
+		display: none;
+	}
+}

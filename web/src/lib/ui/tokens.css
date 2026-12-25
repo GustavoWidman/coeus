@@ -1,20 +1,31 @@
 /* The theme alone: custom properties and color-scheme on :root. The offline page in worker/
-   splices this file whole, so it holds no other selector and nothing that loads a file. */
+   splices this file whole, so it holds no other selector and nothing that loads a file.
+   Every colour that sets text has at least 4.5:1 on both backgrounds. */
 :root {
 	--bg: #f6f6f3;
 	--bg2: #ededea;
 	--panel: #fbfbf9;
 	--ink: #141413;
 	--ink2: #4b4b47;
-	--mute: #8b8b85;
-	--faint: #b9b9b2;
+	--mute: #6a6a64;
+	--off: #c9c9c2;
+	--past: #8d8d87;
+	--on-past: #0b0b0c;
 	--rule: rgba(20, 20, 19, 0.1);
 	--rule2: rgba(20, 20, 19, 0.2);
 	--press: rgba(20, 20, 19, 0.045);
 	--acc: oklch(0.55 0.2 262);
+	--acc-t: oklch(0.5 0.2 262);
 	--ok: oklch(0.6 0.13 155);
 	--bad: oklch(0.57 0.2 27);
+	--bad-t: oklch(0.52 0.2 27);
 	--warn: oklch(0.7 0.14 68);
+	--warn-t: oklch(0.51 0.11 68);
+	--on-ink: #f6f6f3;
+	--on-tint: #fff;
+	--lift:
+		0 0 0 1px var(--rule), 0 2px 6px rgba(20, 20, 19, 0.06), 0 16px 48px rgba(20, 20, 19, 0.16);
+	--scrim: rgba(20, 20, 19, 0.28);
 	--f:
 		'Instrument Sans', 'Instrument Sans Fallback', -apple-system, BlinkMacSystemFont, system-ui,
 		sans-serif;
@@ -28,36 +39,54 @@
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme='light']) {
 		--bg: #0b0b0c;
-		--bg2: #151517;
-		--panel: #0f0f11;
+		--bg2: #1a1a1c;
+		--panel: #111113;
 		--ink: #ececea;
-		--ink2: #b1b1ab;
-		--mute: #76766f;
-		--faint: #46463f;
-		--rule: rgba(255, 255, 255, 0.085);
-		--rule2: rgba(255, 255, 255, 0.17);
-		--press: rgba(255, 255, 255, 0.04);
+		--ink2: #b8b8b2;
+		--mute: #92928b;
+		--off: #3a3a38;
+		--past: #7c7c76;
+		--on-past: #0b0b0c;
+		--rule: rgba(255, 255, 255, 0.1);
+		--rule2: rgba(255, 255, 255, 0.19);
+		--press: rgba(255, 255, 255, 0.05);
 		--acc: oklch(0.74 0.15 262);
+		--acc-t: oklch(0.76 0.13 262);
 		--ok: oklch(0.75 0.14 155);
 		--bad: oklch(0.69 0.19 25);
+		--bad-t: oklch(0.72 0.17 25);
 		--warn: oklch(0.8 0.13 75);
+		--warn-t: oklch(0.8 0.13 75);
+		--on-ink: #0b0b0c;
+		--on-tint: #0b0b0c;
+		--lift: 0 0 0 1px var(--rule2), 0 16px 48px rgba(0, 0, 0, 0.6);
+		--scrim: rgba(0, 0, 0, 0.6);
 		color-scheme: dark;
 	}
 }
 :root[data-theme='dark'] {
 	--bg: #0b0b0c;
-	--bg2: #151517;
-	--panel: #0f0f11;
+	--bg2: #1a1a1c;
+	--panel: #111113;
 	--ink: #ececea;
-	--ink2: #b1b1ab;
-	--mute: #76766f;
-	--faint: #46463f;
-	--rule: rgba(255, 255, 255, 0.085);
-	--rule2: rgba(255, 255, 255, 0.17);
-	--press: rgba(255, 255, 255, 0.04);
+	--ink2: #b8b8b2;
+	--mute: #92928b;
+	--off: #3a3a38;
+	--past: #7c7c76;
+	--on-past: #0b0b0c;
+	--rule: rgba(255, 255, 255, 0.1);
+	--rule2: rgba(255, 255, 255, 0.19);
+	--press: rgba(255, 255, 255, 0.05);
 	--acc: oklch(0.74 0.15 262);
+	--acc-t: oklch(0.76 0.13 262);
 	--ok: oklch(0.75 0.14 155);
 	--bad: oklch(0.69 0.19 25);
+	--bad-t: oklch(0.72 0.17 25);
 	--warn: oklch(0.8 0.13 75);
+	--warn-t: oklch(0.8 0.13 75);
+	--on-ink: #0b0b0c;
+	--on-tint: #0b0b0c;
+	--lift: 0 0 0 1px var(--rule2), 0 16px 48px rgba(0, 0, 0, 0.6);
+	--scrim: rgba(0, 0, 0, 0.6);
 	color-scheme: dark;
 }
