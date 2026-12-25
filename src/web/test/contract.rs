@@ -562,6 +562,7 @@ fn contract() -> String {
     let fleet = vec![
         FleetEvent::Snapshot(Snapshot {
             schema: SCHEMA,
+            now: Timestamp(1_758_000_000_000),
             build: "0.6.0-4f2a9c1".into(),
             served_by: host("lab"),
             viewer: Viewer {

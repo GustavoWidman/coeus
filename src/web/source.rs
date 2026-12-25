@@ -36,6 +36,14 @@ impl Source {
         }
     }
 
+    /// the time the machines' own times are told in
+    pub fn now(&self) -> Timestamp {
+        match self {
+            Self::Live(_) => Timestamp::now(),
+            Self::Fixture(fixture) => fixture.now(),
+        }
+    }
+
     /// hands the aggregator everything the machines say, until it stops
     /// listening
     pub fn feed(&self, inputs: mpsc::Sender<Input>) {

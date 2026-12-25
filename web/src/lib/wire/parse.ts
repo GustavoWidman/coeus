@@ -279,6 +279,7 @@ const event = tagged<FleetEvent>({
 	snapshot: obj({
 		// read first, since whatever follows it may have changed
 		schema,
+		now: num,
 		build: str,
 		served_by: host,
 		viewer,

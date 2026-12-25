@@ -6,6 +6,7 @@
  */
 import { device, due } from '#lib/auth/device.ts';
 import { go } from '#lib/nav/router.svelte.ts';
+import { now } from '#lib/time/now.svelte.ts';
 import { outdated } from '#lib/update.ts';
 import { connect } from './client.ts';
 import { fleet } from './fleet.svelte.ts';
@@ -17,6 +18,7 @@ load().then((kept) => kept && fleet.restore(kept.snapshot, kept.savedAt));
 
 connect('/api/stream', {
 	events(events) {
+		for (const e of events) if (e.kind === 'snapshot') now.tell(e.now);
 		fleet.apply(events);
 		changed();
 	},

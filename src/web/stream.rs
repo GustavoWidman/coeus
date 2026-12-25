@@ -16,6 +16,7 @@ use tokio::{
 
 use super::{
     fleet::FleetState,
+    source::Source,
     view::{DeploymentView, FleetEvent, SCHEMA, Snapshot, Viewer},
 };
 use crate::common::model::{Hostname, Timestamp};
@@ -48,11 +49,13 @@ impl FromStr for Cursor {
 }
 
 /// what a snapshot tells a browser besides the fleet
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Masthead {
     pub build: String,
     pub served_by: Hostname,
     pub viewer: Viewer,
+    /// whose clock the fleet runs by
+    pub source: Source,
 }
 
 /// a running build's numbers reach a browser at most this often
@@ -282,6 +285,7 @@ fn snapshot(state: &FleetState, masthead: &Masthead) -> Snapshot {
 
     Snapshot {
         schema: SCHEMA,
+        now: masthead.source.now(),
         build: masthead.build.clone(),
         served_by: masthead.served_by.clone(),
         viewer: masthead.viewer.clone(),

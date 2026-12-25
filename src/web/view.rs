@@ -11,6 +11,8 @@ pub const SCHEMA: u16 = 2;
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Snapshot {
     pub schema: u16,
+    /// the time on the server, which every other time here is told in
+    pub now: Timestamp,
     /// the web app build this server serves
     pub build: String,
     pub served_by: Hostname,

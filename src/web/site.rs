@@ -231,6 +231,7 @@ async fn fleet_stream(signed: Signed, State(app): State<Shared>, headers: Header
         build: app.build.clone(),
         served_by: app.served_by.clone(),
         viewer: signed.viewer,
+        source: app.source.clone(),
     };
     let body = stream::fleet(app.fleet.clone(), resume, masthead);
     let body = stream::expiring(body, signed.expires, &FleetEvent::Expired);
