@@ -73,6 +73,9 @@ pub enum Loss {
         job: u64,
     },
     Unreachable(String),
+    /// the simulated clock moved back, and the past with it; read again, the
+    /// log is the one of the new past
+    Rewound,
 }
 
 impl fmt::Display for Loss {
@@ -80,6 +83,7 @@ impl fmt::Display for Loss {
         match self {
             Self::Unknown { host, job } => write!(f, "{host} knows no job {job}"),
             Self::Unreachable(reason) => f.write_str(reason),
+            Self::Rewound => f.write_str("the timeline moved back"),
         }
     }
 }
@@ -506,9 +510,7 @@ impl Jobs {
             if let Some(reading) = entry.reading
                 && !reading.is_ended()
             {
-                let reason = "the timeline moved back".to_owned();
-                let lost = Stage::Lost(Loss::Unreachable(reason));
-                reading.stage.send_replace(lost);
+                reading.stage.send_replace(Stage::Lost(Loss::Rewound));
             }
         }
     }
@@ -555,7 +557,9 @@ impl Jobs {
                     return;
                 },
                 Some(Ok((key, opened))) = opens.join_next() => {
-                    if let Err(error) = opened {
+                    if let Err(error) = opened
+                        && error != Loss::Rewound
+                    {
                         debug!("cannot read job {} on {}: {error}", key.1, key.0);
                         failed.insert(key.clone(), Instant::now());
                     }

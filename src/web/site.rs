@@ -515,7 +515,7 @@ impl App {
         self.jobs.open(&host, job).await.map_err(|loss| {
             let status = match loss {
                 Loss::Unknown { .. } => StatusCode::NOT_FOUND,
-                Loss::Unreachable(_) => StatusCode::BAD_GATEWAY,
+                Loss::Unreachable(_) | Loss::Rewound => StatusCode::BAD_GATEWAY,
             };
             (status, loss.to_string())
         })
