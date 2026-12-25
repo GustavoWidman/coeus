@@ -1,6 +1,7 @@
 //! the CLI's side of the protocol: one connection per daemon, typed
 //! conversations, and the fleet of them
 
+mod declined;
 mod doctor;
 mod fleet;
 mod origin;
@@ -22,6 +23,7 @@ use tokio::{
     time::timeout,
 };
 
+pub use declined::Declined;
 pub use doctor::{Checkup, Finding, Severity};
 pub use fleet::{Fleet, FleetEvent, Link, Unreach};
 pub use origin::detect_origin;
@@ -248,7 +250,11 @@ impl CoeusClient {
     async fn ask(&mut self, request: impl Into<Packet>) -> Result<Packet> {
         self.stream.send(request).await?;
         match self.stream.recv().await? {
-            Some(Packet::Error(error)) => Err(eyre!("{}: {}", self.host.hostname, error.message)),
+            Some(Packet::Error(error)) => Err(Declined {
+                host: self.host.hostname.clone(),
+                message: error.message,
+            }
+            .into()),
             Some(packet) => Ok(packet),
             None => Err(eyre!("{} closed the connection", self.host.hostname)),
         }
