@@ -5,7 +5,8 @@ import {
 	parseDeployments,
 	parseDiff,
 	parseGenerations,
-	parseJobs
+	parseJobs,
+	parseReport
 } from '#lib/wire/parse-more.ts';
 import type { DeploymentPage, DeploymentView, JobCard, JobPage } from '#lib/wire/types.ts';
 import { api } from './get.ts';
@@ -25,6 +26,12 @@ export const generations = keeper(
 export const diff = keeper(
 	(host: string, job: number) => `${api('machines', host, 'jobs', job)}/diff`,
 	parseDiff
+);
+
+/** what the log of a job that is over says of it */
+export const report = keeper(
+	(host: string, job: number) => api('machines', host, 'jobs', job),
+	parseReport
 );
 
 const PAGE = 30;

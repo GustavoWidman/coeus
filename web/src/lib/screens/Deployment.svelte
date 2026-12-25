@@ -2,15 +2,15 @@
 <script lang="ts">
 	import Act from '#lib/control/Act.svelte';
 	import { cancelAll, orders } from '#lib/control/orders.svelte.ts';
-	import { deployment } from '#lib/data/past.ts';
-	import { follows, standing, story, verdict } from '#lib/derive/deployment.ts';
+	import { deployment, report } from '#lib/data/past.ts';
+	import { follows, standing, story, verdict, worked } from '#lib/derive/deployment.ts';
 	import { ago, clock, plural, short, time } from '#lib/derive/format.ts';
 	import { elapsed, eta, read, stateOf, usual } from '#lib/derive/job.ts';
 	import { past } from '#lib/derive/machine.ts';
 	import { also, kind, origin, title } from '#lib/derive/source.ts';
 	import Glyph from '#lib/dial/Glyph.svelte';
 	import MiniDial from '#lib/dial/MiniDial.svelte';
-	import { nav } from '#lib/nav/router.svelte.ts';
+	import { go, nav } from '#lib/nav/router.svelte.ts';
 	import { href, type Route } from '#lib/nav/routes.ts';
 	import Cause from '#lib/parts/Cause.svelte';
 	import Packages from '#lib/parts/Packages.svelte';
@@ -21,6 +21,9 @@
 	import Lanes from '#lib/track/Lanes.svelte';
 	import { width } from '#lib/ui/width.svelte.ts';
 	import type { DeploymentRow, Hostname } from '#lib/wire/types.ts';
+
+	/** how many failures are told in full; a fleet that fails as one has one reason */
+	const READ = 4;
 
 	const { order } = nav.route as Extract<Route, { screen: 'deployment' }>;
 	const kept = deployment(order);
@@ -43,7 +46,12 @@
 		void kept.load();
 	});
 
-	const broken = $derived((s?.failed ?? []).filter((r) => r.job));
+	const broken = $derived(
+		(s?.failed ?? []).flatMap((row, i) =>
+			row.job ? [{ row, job: row.job, log: i < READ ? report(row.host, row.job.id) : null }] : []
+		)
+	);
+	$effect(() => broken.forEach(({ log }) => void log?.load(Infinity)));
 	const commits = $derived(
 		(d?.commits ?? []).map((rev) => ({ rev, commit: fleet.commits.get(rev) }))
 	);
@@ -67,7 +75,7 @@
 		const is = verdict(row);
 		return {
 			segments: job ? segments(job, reading, usually, now.ms) : [],
-			text: job?.started_at != null ? clock(elapsed(job, now.ms)) : '',
+			text: worked(job) ? clock(elapsed(job, now.ms)) : '',
 			line: reading ? reading.phase : is === 'waiting' && follows(row) ? 'later' : is
 		};
 	}
@@ -139,9 +147,7 @@
 				<Lanes {d} standing={s} now={now.ms} tailed="112px">
 					{#snippet tail(row)}
 						<span class="sub">
-							{row.job?.started_at != null && row.wave !== null
-								? clock(elapsed(row.job, now.ms))
-								: ''}
+							{worked(row.job) && row.wave !== null ? clock(elapsed(row.job, now.ms)) : ''}
 						</span>
 					{/snippet}
 				</Lanes>
@@ -150,12 +156,21 @@
 
 		{#if broken.length}
 			<section class="block causes">
-				{#each broken as row (row.host)}
+				{#each broken as { row, job, log } (row.host)}
+					{@const why = log?.value?.cause}
+					{@const line = why?.line}
 					<div>
 						<h2>
-							<a class="in" href={to(row)}>{row.host}, job {row.job!.id}</a>
+							<a class="in" href={to(row)}>{row.host}, job {job.id}</a>
 						</h2>
-						<Cause host={row.host} job={row.job!} />
+						<Cause
+							host={row.host}
+							{job}
+							cause={why}
+							show={line == null
+								? undefined
+								: () => go({ screen: 'job', host: row.host, job: job.id, line })}
+						/>
 					</div>
 				{/each}
 			</section>

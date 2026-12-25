@@ -227,10 +227,10 @@
 							<span class="main">
 								<span>{g.source ? title(g.source, fleet.commits) : 'not deployed by coeus'}</span>
 								<span class="sub">
-									{#if old(g)}<span class="tag">{old(g)}</span>,
-									{/if}{day(g.created_at, now.ms)} at {time(
-										g.created_at
-									)}{#if g.source?.kind === 'git'}, <span class="mono">
+									{#if old(g)}<span class="tag">{old(g)}</span>{', '}{/if}{day(
+										g.created_at,
+										now.ms
+									)} at {time(g.created_at)}{#if g.source?.kind === 'git'}, <span class="mono">
 											{short(g.source.rev)}
 										</span>{/if}
 								</span>
