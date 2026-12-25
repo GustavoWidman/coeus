@@ -674,6 +674,7 @@ dependencies = [
  "hmac 0.12.1",
  "http-body-util",
  "humantime-serde",
+ "libc",
  "log",
  "memchr",
  "p256 0.13.2",
