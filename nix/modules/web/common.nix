@@ -170,9 +170,10 @@ in
           orders, so enable it on all of them or on none.
 
           It hands the fleet key to coeus web, which otherwise holds nothing
-          that can change a machine: whoever controls that process, or what
-          the public hostname serves to a signed-in browser, can order
-          deployments.
+          that can change a machine: whoever controls that process, the
+          cloudflared it runs, or what the public hostname serves to a
+          signed-in browser, can order deployments. So can whoever uses a
+          device the policy grants access, or reaches the tailnet through it.
         '';
       };
 
