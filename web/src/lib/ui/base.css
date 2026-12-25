@@ -1,0 +1,244 @@
+/* What every screen shares: the reset, the type scale, and the few classes more than one
+   component sets. Everything else is in the component it belongs to. */
+@import './tokens.css';
+
+:root {
+	--s2: 14px;
+	--s3: 15px;
+	--s4: 17px;
+	--s5: 20px;
+	--s6: 28px;
+	--r1: 8px;
+	--r2: 12px;
+	--r3: 20px;
+	/* the height of a control, and so of every row a finger or a pointer aims at */
+	--ctl: 34px;
+	--pad: 40px;
+	/* what the fixed bars of a phone take from the bottom of the window */
+	--tabs: 0px;
+}
+
+@media (max-width: 1239px) {
+	:root {
+		--pad: 28px;
+	}
+}
+
+@media (max-width: 820px) {
+	:root {
+		--s2: 16px;
+		--s3: 16px;
+		--s4: 18px;
+		--s5: 21px;
+		--ctl: 46px;
+		--pad: 20px;
+		--safe: env(safe-area-inset-bottom, 0px);
+		--tabs: calc(52px + max(var(--safe) - 6px, 0px));
+	}
+}
+
+* {
+	box-sizing: border-box;
+	margin: 0;
+	padding: 0;
+}
+
+html {
+	background: var(--bg);
+	-webkit-text-size-adjust: 100%;
+	scrollbar-gutter: stable;
+}
+
+body {
+	font: 400 var(--s2) / 1.45 var(--f);
+	color: var(--ink);
+	background: var(--bg);
+	font-variant-numeric: tabular-nums;
+	-webkit-font-smoothing: antialiased;
+	-webkit-tap-highlight-color: transparent;
+	touch-action: manipulation;
+}
+
+a {
+	color: inherit;
+	text-decoration: none;
+}
+
+ul,
+ol {
+	list-style: none;
+}
+
+button,
+input,
+select {
+	font: inherit;
+	color: inherit;
+	background: none;
+	border: 0;
+	border-radius: 0;
+}
+
+button {
+	cursor: pointer;
+	text-align: inherit;
+}
+
+h1,
+h2,
+h3 {
+	font-weight: 600;
+	text-wrap: balance;
+}
+
+h1 {
+	font-size: var(--s6);
+	line-height: 1.18;
+	letter-spacing: -0.02em;
+}
+
+h2 {
+	font-size: var(--s4);
+	line-height: 1.3;
+	letter-spacing: -0.01em;
+}
+
+h3 {
+	font-size: var(--s3);
+	line-height: 1.35;
+}
+
+code,
+.mono {
+	font-family: var(--m);
+	/* the two faces look one size at this ratio */
+	font-size: 0.94em;
+	letter-spacing: -0.01em;
+}
+
+:focus-visible {
+	outline: 2px solid var(--acc);
+	outline-offset: 2px;
+	border-radius: 4px;
+}
+
+main:focus {
+	outline: none;
+}
+
+.sub {
+	color: var(--mute);
+	text-wrap: pretty;
+}
+
+.run {
+	color: var(--acc-t);
+}
+
+.bad {
+	color: var(--bad-t);
+}
+
+.warn {
+	color: var(--warn-t);
+}
+
+.vh {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+/* a link inside a sentence */
+.in {
+	text-decoration: underline;
+	text-decoration-color: var(--rule2);
+	text-underline-offset: 3px;
+}
+
+/* a section of a screen, under its heading */
+.block {
+	padding-top: 40px;
+}
+
+.block > h2 {
+	margin-bottom: 10px;
+}
+
+.acts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.two {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	column-gap: 56px;
+}
+
+/* names and what they are set to */
+.facts > div {
+	display: grid;
+	grid-template-columns: 92px minmax(0, 1fr);
+	gap: 12px;
+	padding: 4px 0;
+}
+
+.facts dt {
+	color: var(--mute);
+}
+
+.facts dd {
+	overflow-wrap: anywhere;
+}
+
+/* a failure, or something else that waits for a person */
+.alert {
+	padding: 16px;
+	border-radius: var(--r2);
+	background: var(--panel);
+	box-shadow: inset 0 0 0 1px var(--rule2);
+}
+
+@media (min-width: 821px) {
+	.phone {
+		display: none !important;
+	}
+
+	.two {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.two > :only-child {
+		grid-column: span 2;
+	}
+}
+
+@media (max-width: 820px) {
+	.desk {
+		display: none !important;
+	}
+
+	.block {
+		padding-top: 36px;
+	}
+
+	.facts > div {
+		grid-template-columns: 96px minmax(0, 1fr);
+		padding: 10px 0;
+		border-top: 1px solid var(--rule);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation: none !important;
+		transition: none !important;
+	}
+}
