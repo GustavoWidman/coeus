@@ -1,0 +1,56 @@
+/* A phone's screens slide over each other, one deeper from the right and back out to it. The
+   bar and the tabs stay where they are and change in place. */
+::view-transition-group(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+	animation-duration: 280ms;
+	animation-timing-function: var(--e);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+	mix-blend-mode: normal;
+}
+
+html[data-move='push']::view-transition-old(root) {
+	animation-name: move-under;
+}
+
+html[data-move='push']::view-transition-new(root) {
+	animation-name: move-in;
+}
+
+html[data-move='back']::view-transition-old(root) {
+	z-index: 1;
+	animation-name: move-out;
+}
+
+html[data-move='back']::view-transition-new(root) {
+	animation-name: move-up;
+}
+
+@keyframes move-in {
+	from {
+		transform: translateX(100%);
+	}
+}
+
+@keyframes move-out {
+	to {
+		transform: translateX(100%);
+	}
+}
+
+@keyframes move-under {
+	to {
+		transform: translateX(-26%);
+		opacity: 0.5;
+	}
+}
+
+@keyframes move-up {
+	from {
+		transform: translateX(-26%);
+		opacity: 0.5;
+	}
+}

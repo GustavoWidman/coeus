@@ -89,7 +89,7 @@ export function spread(a: number, b: number, groups: number[], gap: number) {
 
 const breadth = (pitch: number, r: number) => +(((pitch * Math.PI) / 180) * r * 0.5).toFixed(2);
 /** how far a tick that is still to come reaches in */
-const stub = (inner: number, outer: number) => outer - (outer - inner) * 0.36;
+const STUB = OUTER - (OUTER - INNER) * 0.36;
 
 const TINT: Partial<Record<State, Tint>> = {
 	running: 'run',
@@ -111,9 +111,7 @@ function lit(
 	groups: number[][],
 	stand: Stand,
 	order: readonly PhaseView[],
-	before: Tint,
-	inner: number,
-	outer: number
+	before: Tint
 ): Omit<Ring, 'width'> {
 	const tint = TINT[stand.state] ?? 'done';
 	const here = Math.max(0, stand.phase ? order.indexOf(stand.phase) : 0);
@@ -126,15 +124,15 @@ function lit(
 	const marks: Mark[] = [
 		{
 			tint: 'off',
-			d: ticks([...current.slice(n), ...groups.slice(here + 1).flat()], stub(inner, outer), outer)
+			d: ticks([...current.slice(n), ...groups.slice(here + 1).flat()], STUB, OUTER)
 		},
-		{ tint: before, d: ticks(groups.slice(0, here).flat(), inner, outer) },
-		{ tint, d: ticks(current.slice(0, live ? Math.max(0, n - 1) : n), inner, outer) }
+		{ tint: before, d: ticks(groups.slice(0, here).flat(), INNER, OUTER) },
+		{ tint, d: ticks(current.slice(0, live ? Math.max(0, n - 1) : n), INNER, OUTER) }
 	];
 	const last = live && n > 0 ? current[n - 1] : null;
 	return {
 		marks: joined(marks),
-		fresh: last === null ? null : { tint, d: ticks([last], inner, outer), key: here * 1000 + n },
+		fresh: last === null ? null : { tint, d: ticks([last], INNER, OUTER), key: here * 1000 + n },
 		hand: {
 			angle: live ? current[Math.min(n, current.length - 1)] : current[n - 1],
 			tint,
@@ -160,7 +158,7 @@ export function sector(a: number, b: number, n: number, stand: Stand, weights: n
 		case 'unreachable':
 			return whole('sleep', OUTER - width);
 		case 'waiting':
-			return whole('off', stub(INNER, OUTER));
+			return whole('off', STUB);
 		case 'done':
 		case 'superseded':
 			return whole('done', INNER);
@@ -168,7 +166,7 @@ export function sector(a: number, b: number, n: number, stand: Stand, weights: n
 			return whole('behind', INNER);
 	}
 	const tint = TINT[stand.state] ?? 'done';
-	return { ...lit(angles, stand, PHASES, tint, INNER, OUTER), width };
+	return { ...lit(angles, stand, PHASES, tint), width };
 }
 
 /** a stretch of a job's ring: one phase, as wide as `weight` says */
@@ -204,20 +202,20 @@ export function place(spans: Span[]): Placed[] {
 }
 
 /** one job on the whole ring: the phases behind it in ink, the one it is in in its colour */
-export function whole(placed: Placed[], stand: Stand, inner = INNER, outer = OUTER): Ring {
+export function whole(placed: Placed[], stand: Stand): Ring {
 	const angles = placed.map(({ from, to }) => {
 		const n = Math.max(1, Math.round((to - from) / PITCH));
 		return Array.from({ length: n }, (_, i) => from + ((to - from) * (i + 0.5)) / n);
 	});
-	const width = breadth(PITCH, outer);
+	const width = breadth(PITCH, OUTER);
 	if (stand.state in TINT) {
 		const order = placed.map((p) => p.phase);
-		return { ...lit(angles, stand, order, 'done', inner, outer), width };
+		return { ...lit(angles, stand, order, 'done'), width };
 	}
 	const waits = stand.state === 'waiting';
-	const from = waits ? stub(inner, outer) : inner;
+	const from = waits ? STUB : INNER;
 	return {
-		marks: [{ tint: waits ? 'off' : 'done', d: ticks(angles.flat(), from, outer) }],
+		marks: [{ tint: waits ? 'off' : 'done', d: ticks(angles.flat(), from, OUTER) }],
 		fresh: null,
 		hand: null,
 		width

@@ -17,20 +17,15 @@
 		reading,
 		usually,
 		label,
-		plain = false,
 		children
 	}: {
 		job: JobCard | null;
 		reading: Reading | null;
 		usually: ReturnType<typeof usual>;
 		label: string;
-		/** the ring alone, out at the edge, around something larger */
-		plain?: boolean;
 		children: Snippet;
 	} = $props();
 
-	const inner = $derived(plain ? 176 : INNER);
-	const outer = $derived(plain ? 198 : OUTER);
 	const is = $derived(job ? stateOf(job) : 'done');
 	const live = $derived(is === 'running' || is === 'waiting');
 	const took = $derived(job && !live ? spent(job, 0) : []);
@@ -62,35 +57,26 @@
 					placed,
 					reading
 						? { state: 'running', phase: reading.phase, within: reading.within }
-						: { state: is, phase: stopped, within: 1 },
-					inner,
-					outer
+						: { state: is, phase: stopped, within: 1 }
 				)
-			: whole(
-					[{ phase: 'preparing', weight: 1, from: 0, to: 360 }],
-					{ state: 'done' },
-					inner,
-					outer
-				)
+			: whole([{ phase: 'preparing', weight: 1, from: 0, to: 360 }], { state: 'done' })
 	);
 
 	const here = $derived(reading?.phase ?? stopped);
 	const names = $derived(
-		plain
-			? []
-			: placed.flatMap((p) => {
-					const half = Math.min((p.to - p.from) / 2, 60);
-					const at = along(p.phase, (p.from + p.to) / 2, half);
-					if (!at || at.text !== p.phase) return [];
-					const i = placed.indexOf(p);
-					const reachedIt = here ? i <= placed.findIndex((x) => x.phase === here) : is === 'done';
-					return [{ ...at, tint: p.phase === here ? is : reachedIt ? 'done' : 'later' }];
-				})
+		placed.flatMap((p) => {
+			const half = Math.min((p.to - p.from) / 2, 60);
+			const at = along(p.phase, (p.from + p.to) / 2, half);
+			if (!at || at.text !== p.phase) return [];
+			const i = placed.indexOf(p);
+			const reachedIt = here ? i <= placed.findIndex((x) => x.phase === here) : is === 'done';
+			return [{ ...at, tint: p.phase === here ? is : reachedIt ? 'done' : 'later' }];
+		})
 	);
 
 	/** whole minutes, or quarters of one, along the phases long enough to need them */
 	const minutes = $derived.by(() => {
-		if (plain || live || !took.length) return [];
+		if (live || !took.length) return [];
 		const total = took.reduce((sum, s) => sum + s.ms, 0) / 1000;
 		const step = total > 1800 ? 600 : total > 480 ? 120 : total > 100 ? 60 : 15;
 		const out: { d: string; x: number; y: number; text: string }[] = [];
@@ -103,9 +89,9 @@
 					// the mark of where it stopped needs the room
 					if (phase === stopped && from + secs - t < total * 0.06) continue;
 					const angle = a + ((b - a) * (t - from)) / secs;
-					const { x, y } = point(inner - 21, angle);
+					const { x, y } = point(INNER - 21, angle);
 					const text = step < 60 ? `${t}` : `${t / 60}`;
-					out.push({ d: ticks([angle], inner - 9, inner - 4), x, y: y + 4.5, text });
+					out.push({ d: ticks([angle], INNER - 9, INNER - 4), x, y: y + 4.5, text });
 				}
 			from += secs;
 		}
@@ -116,7 +102,7 @@
 
 <div class="dial">
 	<svg viewBox="{-HALF} {-HALF} {HALF * 2} {HALF * 2}" role="img" aria-label={label}>
-		<g class="drawn" class:rest={plain && is === 'done'}><Ring {ring} {inner} {outer} /></g>
+		<g class="drawn"><Ring {ring} /></g>
 		{#each names as n, i (i)}
 			<path id="{id}-{i}" class="base" d={n.d} />
 			<text class="name {n.tint}">
@@ -128,7 +114,7 @@
 		{/each}
 	</svg>
 	{#if ring.hand && !ring.hand.stopped}
-		<div class="hands" class:edge={plain}><Hand hand={ring.hand} width={ring.width} /></div>
+		<div class="hands"><Hand hand={ring.hand} width={ring.width} /></div>
 	{/if}
 	<div class="mid">{@render children()}</div>
 </div>
@@ -146,10 +132,6 @@
 		width: 100%;
 		height: 100%;
 		overflow: visible;
-	}
-
-	.rest {
-		opacity: 0.3;
 	}
 
 	.base {
@@ -189,11 +171,6 @@
 		position: absolute;
 		inset: 0;
 		pointer-events: none;
-	}
-
-	/* a ring drawn at the edge has its hand there too */
-	.edge {
-		inset: -8%;
 	}
 
 	.mid {

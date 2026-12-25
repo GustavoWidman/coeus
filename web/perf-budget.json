@@ -1,7 +1,7 @@
 {
 	"default": { "js": 40, "css": 9 },
 	"routes": {
-		"/": { "module": "src/lib/screens/Live.svelte" },
+		"/": { "module": "src/lib/shell/Shell.svelte" },
 		"/signin": { "module": "src/lib/auth/SignIn.svelte", "js": 30 }
 	}
 }

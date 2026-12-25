@@ -3,13 +3,13 @@
 	has to sign in first loads none of them.
 -->
 <script lang="ts">
-	import { router } from '#lib/router.svelte.ts';
+	import { nav } from '#lib/nav/router.svelte.ts';
 
-	const signin = $derived(router.nav.route.screen === 'signin');
+	const signin = $derived(nav.route.screen === 'signin');
 </script>
 
 {#if signin}
 	{#await import('#lib/auth/SignIn.svelte') then m}<m.default />{/await}
 {:else}
-	{#await import('#lib/screens/Live.svelte') then m}<m.default />{/await}
+	{#await import('#lib/shell/Shell.svelte') then m}<m.default />{/await}
 {/if}

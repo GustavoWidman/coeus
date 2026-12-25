@@ -21,18 +21,7 @@ export const ALLOWED = new Set([
 	'clip-path'
 ]);
 
-export const EXCEPTIONS: { at: string; property: string; why: string }[] = [
-	{
-		at: '.tap',
-		property: 'background-color',
-		why: 'the press tint, painted on one element only while a finger is down'
-	},
-	{
-		at: '@keyframes stroke',
-		property: 'stroke-dashoffset',
-		why: 'the signed-in check mark, drawn once on a 52 px SVG'
-	}
-];
+export const EXCEPTIONS: { at: string; property: string; why: string }[] = [];
 
 /** Words in a transition entry that are not the property it names. */
 const TIMING =
