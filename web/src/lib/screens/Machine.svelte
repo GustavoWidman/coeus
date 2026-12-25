@@ -7,7 +7,7 @@
 	import { ago, clock, day, share, short, span, time } from '#lib/derive/format.ts';
 	import { cause, doing, elapsed, eta, stateOf, usual, went } from '#lib/derive/job.ts';
 	import { behind, past, reboots, status } from '#lib/derive/machine.ts';
-	import { also, changes, kind, title } from '#lib/derive/source.ts';
+	import { also, changes, kind, origin, title } from '#lib/derive/source.ts';
 	import Gauge from '#lib/dial/Gauge.svelte';
 	import Glyph from '#lib/dial/Glyph.svelte';
 	import JobDial from '#lib/dial/JobDial.svelte';
@@ -183,7 +183,8 @@
 				<div>
 					<h2>job {job.id}</h2>
 					<p>{title(job.source, fleet.commits)}</p>
-					<p class="sub">{kind(job.action, job.source)}, open it to read the log</p>
+					<p class="sub">{kind(job.action, job.source)} by {origin(job.origin)}</p>
+					<span class="in">read the log</span>
 				</div>
 			</a>
 		{/if}
