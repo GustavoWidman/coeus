@@ -6,7 +6,7 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use axum::{
@@ -43,7 +43,7 @@ use super::{
     stream::{self, Cursor, Masthead},
     view::{
         DeploymentDetail, DeploymentPage, DeploymentView, DiffView, FleetEvent, GenerationView,
-        GenerationsView, Hello, JobPage, LogEvent, SCHEMA, Viewer,
+        GenerationsView, Hello, JobPage, LinkView, LogEvent, SCHEMA, Viewer,
     },
 };
 use crate::common::model::{Generation, Hostname, OrderId, Timestamp};
@@ -93,9 +93,20 @@ struct App {
     push: Option<Push>,
     control: bool,
     audience: Audience,
-    /// every machine's generations as last asked, and what the machine
-    /// reported of its system then
-    generations: Mutex<BTreeMap<Hostname, (Profile, Vec<Generation>)>>,
+    generations: Mutex<BTreeMap<Hostname, Known>>,
+}
+
+/// a machine's generations as last asked, and what it reported of its system
+/// then
+struct Known {
+    profile: Profile,
+    at: Instant,
+    generations: Vec<Generation>,
+}
+
+impl Known {
+    /// collecting garbage takes old generations without a word of it
+    const KEEPS: Duration = Duration::from_secs(60);
 }
 
 /// what a machine's list of generations changes with: its generation, what
@@ -475,11 +486,12 @@ impl App {
         }
     }
 
-    /// `host`'s generations, asked for again only once its system changed,
-    /// and so still known while it is out of reach
+    /// `host`'s generations, asked for again once its system changed or a
+    /// minute went by, and known while it is out of reach
     async fn generations(&self, host: &Hostname) -> Result<Vec<Generation>> {
         let state = self.fleet.borrow().clone();
         let card = state.place(host).map(|place| &state.machines[place].value);
+        let away = card.is_some_and(|card| matches!(card.link, LinkView::Unreachable { .. }));
         let profile: Option<Profile> = card.and_then(|card| card.state.as_ref()).map(|machine| {
             (
                 machine.generation,
@@ -488,15 +500,20 @@ impl App {
                 machine.reboot_required,
             )
         });
-        if let Some((known, generations)) = self.generations.lock().unwrap().get(host)
-            && Some(known) == profile.as_ref()
+        if let Some(known) = self.generations.lock().unwrap().get(host)
+            && Some(&known.profile) == profile.as_ref()
+            && (away || known.at.elapsed() < Known::KEEPS)
         {
-            return Ok(generations.clone());
+            return Ok(known.generations.clone());
         }
 
         let generations = self.source.generations(host).await?;
         if let Some(profile) = profile {
-            let known = (profile, generations.clone());
+            let known = Known {
+                profile,
+                at: Instant::now(),
+                generations: generations.clone(),
+            };
             self.generations.lock().unwrap().insert(host.clone(), known);
         }
         Ok(generations)
@@ -521,7 +538,9 @@ impl App {
         self.jobs.open(&host, job).await.map_err(|loss| {
             let status = match loss {
                 Loss::Unknown { .. } => StatusCode::NOT_FOUND,
-                Loss::Unreachable(_) | Loss::Rewound => StatusCode::BAD_GATEWAY,
+                Loss::Unreachable(_) | Loss::Unfinished { .. } | Loss::Rewound => {
+                    StatusCode::BAD_GATEWAY
+                }
             };
             (status, loss.to_string())
         })
