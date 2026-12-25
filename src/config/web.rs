@@ -34,6 +34,10 @@ pub struct WebSection {
     pub session_days: u32,
     pub signin: SigninSettings,
 
+    /// taking orders from the app; without it the app only watches
+    #[serde(default)]
+    pub control: Option<ControlSettings>,
+
     /// the cloudflare tunnel this host connects to while it is ready to
     /// serve; without one nothing reaches the origin socket
     #[serde(default)]
@@ -81,6 +85,15 @@ pub struct SigninSettings {
     /// logins that may sign in without the grant
     #[serde(default)]
     pub logins: Vec<String>,
+}
+
+/// orders from the app: deployments, cancels, catch-ups, rollbacks and
+/// reboots, taken on the sign-in addresses and never on the public site
+#[derive(Debug, PartialEq, Eq, Deserialize, Clone)]
+pub struct ControlSettings {
+    /// the fleet key, used for orders alone; watching stays on the read-only
+    /// one
+    pub key_file: PathBuf,
 }
 
 impl WebSection {
