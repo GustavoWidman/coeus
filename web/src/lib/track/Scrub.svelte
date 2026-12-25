@@ -17,7 +17,8 @@
 		axis: Axis;
 		/** where the page stands, or null before it reaches the log */
 		at: Ms | null;
-		seek: (at: Ms) => void;
+		/** `back` is a step to before where it stands */
+		seek: (at: Ms, back?: boolean) => void;
 		children: Snippet;
 	} = $props();
 
@@ -46,7 +47,7 @@
 		const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
 		if (!by) return;
 		e.preventDefault();
-		seek((shown ?? axis.from) + by * Math.max(1000, (axis.to - axis.from) / 60));
+		seek((shown ?? axis.from) + by * Math.max(1000, (axis.to - axis.from) / 60), by < 0);
 	}
 </script>
 
