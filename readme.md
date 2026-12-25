@@ -377,6 +377,8 @@ on nixos it is `coeus-web.service`, running as the `coeus-web` system user in a 
 
 `coeus web --fixture instrument` runs the same site over a simulated fleet on `127.0.0.1:7979`, with sign-in on that same address taking anyone as the fixture's viewer under a session key made up per run (`--open` skips signing in): six machines in the middle of a rollout, a failed build, a laptop that wakes to catch up, and then it all starts over (about 108 s). it never dials a coeusd. one seeded generator draws every number, so a moment looks the same however the clock got there. `POST /fixture/seek?t=<seconds>` moves the clock there and holds it, `&speed=1` runs it from there, and the answer, which comes once the site shows that moment, says what time it is in the simulated fleet, for a test to pin the browser's clock to.
 
+the simulated machines take orders like real ones, under the same queueing and follow rules: a deploy takes 20 to 60 simulated seconds, a rollback 5 to 10, a reboot about 20 out of reach, and a commit that breaks a machine in the story breaks it again. an order counts from the moment the clock shows, shows up even while the clock is held, and is forgotten once the clock moves back or the story starts over. with `--open`, `POST /control` takes orders unsigned from the site's own page or from no page at all, like curl; that door only ever leads to a simulated fleet.
+
 ## development
 
 ```sh

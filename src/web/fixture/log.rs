@@ -3,7 +3,10 @@
 
 use serde_json::json;
 
-use crate::common::model::{AttachFrame, JobEvent, Stamped, Timestamp};
+use crate::{
+    common::model::{AttachFrame, JobEvent, Stamped, Timestamp},
+    nix::LogFold,
+};
 
 /// the log, in the order it was written; a frame's index is its offset
 #[derive(Clone, Debug, Default)]
@@ -35,6 +38,29 @@ pub struct Counts {
 }
 
 impl Log {
+    /// what the newest runner makes of what nix and other programs wrote
+    pub fn fold(&self) -> LogFold {
+        let took = |frame: &AttachFrame| {
+            matches!(
+                frame,
+                AttachFrame::Event(Stamped {
+                    event: JobEvent::Started { .. },
+                    ..
+                })
+            )
+        };
+        let start = self.frames.iter().rposition(took).unwrap_or(0);
+        let mut fold = LogFold::new();
+        for frame in &self.frames[start..] {
+            if let AttachFrame::Nix(bytes) = frame {
+                for line in String::from_utf8_lossy(bytes).lines() {
+                    fold.feed(line);
+                }
+            }
+        }
+        fold
+    }
+
     pub fn event(&mut self, at: i64, event: JobEvent) {
         self.frames.push(AttachFrame::Event(Stamped {
             at: Timestamp(at),

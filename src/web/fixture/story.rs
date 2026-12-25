@@ -216,6 +216,14 @@ pub const COMMITS: &str = "
   oracle-1: tailscale 1.76.6 > 1.78.1 2.2
 ";
 
+/// the commits that call coeus's input by a name no module uses, so no machine
+/// evaluates
+pub const MISNAMED: [&str; 2] = ["b71c2f9", "c02d5ea"];
+
+/// the kernel zfs has no module for, and the pgspecial whose tests fail
+pub const NO_MODULE: (&str, &str) = ("linux-zen", "6.13");
+pub const NO_TESTS: (&str, &str) = ("python3.12-pgspecial", "2.1.3");
+
 /// what was ordered, oldest first: when | action | source | origin |
 /// machines, each with the seconds its job ran. `>` ends a wave, a job not
 /// told otherwise succeeded, and `@` names when its runner started. `back`

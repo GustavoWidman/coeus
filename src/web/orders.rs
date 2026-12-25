@@ -2,18 +2,18 @@
 //! answer is one a card can show: a machine that says no, or nothing, is an
 //! outcome like any other.
 
-use std::{future::Future, time::Duration};
+use std::{future::Future, sync::Arc, time::Duration};
 
 use eyre::{Result, eyre};
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use tokio::time::timeout;
 
-use super::view::ControlOutcome;
+use super::{fixture::Fixture, view::ControlOutcome};
 use crate::{
     client::{AttachmentEvent, CoeusClient, Declined, Fleet, Unreach},
     common::model::{
-        Admission, CancelReport, Hostname, JobId, JobSelector, JobState, Order, OrderId, Placement,
-        Source,
+        Admission, CancelReport, Hostname, JobId, JobSelector, JobState, JobSummary, Order,
+        OrderId, Pinned, Placement, Source,
     },
     ui::describe,
 };
@@ -23,6 +23,8 @@ use crate::{
 pub enum Orders {
     /// every machine's coeusd, reached with the fleet key
     Live(Fleet),
+    /// a simulated fleet, which answers as those would
+    Fixture(Arc<Fixture>),
 }
 
 /// how long a machine that took the connection may think about an order
@@ -36,16 +38,36 @@ const NEWEST: u32 = 16;
 
 impl Orders {
     /// the machines that can be ordered
-    pub fn hosts(&self) -> &[Hostname] {
+    pub fn hosts(&self) -> Vec<Hostname> {
         match self {
-            Self::Live(fleet) => fleet.hosts(),
+            Self::Live(fleet) => fleet.hosts().to_vec(),
+            Self::Fixture(fixture) => fixture.hosts(),
+        }
+    }
+
+    /// raised whenever the machines forgot every order: a simulated fleet
+    /// does when its clock moves back, real machines never do
+    pub fn era(&self) -> u64 {
+        match self {
+            Self::Live(_) => 0,
+            Self::Fixture(fixture) => fixture.era(),
         }
     }
 
     /// what `order` deploys, if any machine that answers at once has a job
     /// for it: another serving host may have placed it already
     pub async fn source_of(&self, order: OrderId) -> Option<Source> {
-        let Self::Live(fleet) = self;
+        let source = |jobs: Vec<JobSummary>| {
+            let mut jobs = jobs.into_iter();
+            jobs.find(|job| job.order == order).map(|job| job.source)
+        };
+        let fleet = match self {
+            Self::Live(fleet) => fleet,
+            Self::Fixture(fixture) => {
+                let mut hosts = fixture.hosts().into_iter();
+                return hosts.find_map(|host| source(fixture.history(&host, NEWEST).ok()?));
+            }
+        };
         let mut looks: FuturesUnordered<_> = fleet
             .hosts()
             .iter()
@@ -53,10 +75,7 @@ impl Orders {
                 let newest = ask(fleet, host, GLANCE, |mut client| async move {
                     client.history(NEWEST).await
                 });
-                let jobs = timeout(GLANCE, newest).await.ok()?.ok()?;
-                jobs.into_iter()
-                    .find(|job| job.order == order)
-                    .map(|job| job.source)
+                source(timeout(GLANCE, newest).await.ok()?.ok()?)
             })
             .collect();
         while let Some(found) = looks.next().await {
@@ -73,16 +92,19 @@ impl Orders {
         hosts: &[Hostname],
         git_ref: &str,
     ) -> Result<Source, Vec<(Hostname, ControlOutcome)>> {
-        let Self::Live(fleet) = self;
-        match timeout(RESOLVE, fleet.pin(hosts, git_ref)).await {
+        let pinned = match self {
+            Self::Live(fleet) => timeout(RESOLVE, fleet.pin(hosts, git_ref)).await,
+            Self::Fixture(fixture) => Ok(fixture.pin(hosts, git_ref)),
+        };
+        match pinned {
             Ok(Ok(pinned)) => Ok(pinned.into()),
             Ok(Err(failures)) => Err(failures
                 .into_iter()
-                .map(|(host, error)| (host, failed(error)))
+                .map(|(host, error)| (host, self.failed(error)))
                 .collect()),
             Err(_) => Err(hosts
                 .iter()
-                .map(|host| (host.clone(), failed(silence(RESOLVE))))
+                .map(|host| (host.clone(), self.failed(silence(RESOLVE))))
                 .collect()),
         }
     }
@@ -90,12 +112,17 @@ impl Orders {
     /// places `order` on `host`. a machine answers an order it knows with the
     /// job it made for it, so placing one again is harmless
     pub async fn place(&self, host: &Hostname, order: Order) -> ControlOutcome {
-        let Self::Live(fleet) = self;
         let sent = order.clone();
-        let placed = ask(fleet, host, ANSWER, |mut client| async move {
-            client.deploy(sent).await
-        });
-        match placed.await {
+        let placed = match self {
+            Self::Live(fleet) => {
+                ask(fleet, host, ANSWER, |mut client| async move {
+                    client.deploy(sent).await
+                })
+                .await
+            }
+            Self::Fixture(fixture) => fixture.deploy(host, sent).await,
+        };
+        match placed {
             Ok(Ok(Admission { job, placement })) => match placement {
                 Placement::Started => ControlOutcome::Started { job: job.0 },
                 Placement::Queued { behind, .. } | Placement::Preempted { replaced: behind } => {
@@ -105,53 +132,142 @@ impl Orders {
                     }
                 }
                 Placement::Duplicate => {
-                    known(fleet, host, job, &order).await.unwrap_or_else(failed)
+                    let known = self.known(host, job, &order).await;
+                    known.unwrap_or_else(|error| self.failed(error))
                 }
             },
             Ok(Err(rejection)) => ControlOutcome::Refused {
                 detail: describe::rejection(&rejection),
             },
-            Err(error) => failed(error),
+            Err(error) => self.failed(error),
         }
     }
 
     pub async fn cancel(&self, host: &Hostname, job: JobId) -> ControlOutcome {
-        let Self::Live(fleet) = self;
-        let report = ask(fleet, host, ANSWER, |mut client| async move {
-            client.cancel(JobSelector::Id(job)).await
-        });
-        match report.await {
+        let report = match self {
+            Self::Live(fleet) => {
+                ask(fleet, host, ANSWER, |mut client| async move {
+                    client.cancel(JobSelector::Id(job)).await
+                })
+                .await
+            }
+            Self::Fixture(fixture) => fixture.cancel(host, job).await,
+        };
+        match report {
             Ok(CancelReport::Withdrawn(job)) => ControlOutcome::Withdrawn { job: job.0 },
             Ok(CancelReport::Stopping(job)) => ControlOutcome::Stopping { job: job.0 },
             Ok(CancelReport::TooLate(job)) => ControlOutcome::TooLate { job: job.0 },
             Ok(CancelReport::Nothing) => ControlOutcome::Nothing,
-            Err(error) => failed(error),
+            Err(error) => self.failed(error),
         }
     }
 
     /// has `host` look up the ref it follows, a git fetch
     pub async fn catch_up(&self, host: &Hostname) -> ControlOutcome {
-        let Self::Live(fleet) = self;
-        let pinned = ask(fleet, host, RESOLVE, |mut client| async move {
-            client.catch_up().await
-        });
-        match pinned.await {
+        let pinned: Result<Pinned> = match self {
+            Self::Live(fleet) => {
+                ask(fleet, host, RESOLVE, |mut client| async move {
+                    client.catch_up().await
+                })
+                .await
+            }
+            Self::Fixture(fixture) => fixture.catch_up(host).await,
+        };
+        match pinned {
             Ok(pinned) => ControlOutcome::LookedUp {
                 rev: pinned.rev.to_string(),
             },
-            Err(error) => failed(error),
+            Err(error) => self.failed(error),
         }
     }
 
     pub async fn reboot(&self, host: &Hostname) -> ControlOutcome {
-        let Self::Live(fleet) = self;
-        let taken = ask(fleet, host, ANSWER, |mut client| async move {
-            client.reboot().await
-        });
-        match taken.await {
+        let taken = match self {
+            Self::Live(fleet) => {
+                ask(fleet, host, ANSWER, |mut client| async move {
+                    client.reboot().await
+                })
+                .await
+            }
+            Self::Fixture(fixture) => fixture.reboot(host).await,
+        };
+        match taken {
             Ok(()) => ControlOutcome::Rebooting,
-            Err(error) => failed(error),
+            Err(error) => self.failed(error),
         }
+    }
+
+    /// the machine's job for an order it took before, refused if that order
+    /// was for something else
+    async fn known(&self, host: &Hostname, id: JobId, order: &Order) -> Result<ControlOutcome> {
+        let job = self.job(host, id).await?;
+        if job.source != order.source || job.action != order.action {
+            return Ok(ControlOutcome::Refused {
+                detail: format!(
+                    "order {} was a {} of {}, job {id}",
+                    order.id, job.action, job.source
+                ),
+            });
+        }
+        if job.state != JobState::Queued {
+            return Ok(ControlOutcome::Started { job: id.0 });
+        }
+        Ok(match self.running(host).await? {
+            Some(running) if running != id => ControlOutcome::Queued {
+                job: id.0,
+                behind: running.0,
+            },
+            _ => ControlOutcome::Started { job: id.0 },
+        })
+    }
+
+    async fn job(&self, host: &Hostname, id: JobId) -> Result<JobSummary> {
+        let unknown = || eyre!("job {id} did not say what it is");
+        let fleet = match self {
+            Self::Live(fleet) => fleet,
+            Self::Fixture(fixture) => {
+                let mut jobs = fixture.history(host, u32::MAX)?.into_iter();
+                return jobs.find(|job| job.id == id).ok_or_else(unknown);
+            }
+        };
+        ask(fleet, host, ANSWER, |client| async move {
+            let mut log = client.attach(JobSelector::Id(id), 0, None).await?;
+            match log.next().await? {
+                Some(AttachmentEvent::Started(job)) => Ok(job),
+                _ => Err(unknown()),
+            }
+        })
+        .await
+    }
+
+    /// the job `host` runs
+    async fn running(&self, host: &Hostname) -> Result<Option<JobId>> {
+        let fleet = match self {
+            Self::Live(fleet) => fleet,
+            Self::Fixture(fixture) => return fixture.running(host),
+        };
+        let view = ask(fleet, host, ANSWER, |mut client| async move {
+            client.view().await
+        });
+        Ok(view.await?.running.map(|running| running.summary.id))
+    }
+
+    /// a machine that answered said no; anything else is one out of reach
+    fn failed(&self, error: eyre::Report) -> ControlOutcome {
+        let error = match error.downcast::<Declined>() {
+            Ok(declined) => {
+                return ControlOutcome::Refused {
+                    detail: declined.message,
+                };
+            }
+            Err(error) => error,
+        };
+        let detail = match (Unreach::of(error), self) {
+            // told by the clock the machine was last seen on
+            (Unreach::Offline(offline), Self::Fixture(fixture)) => offline.describe(fixture.now()),
+            (unreach, _) => unreach.to_string(),
+        };
+        ControlOutcome::Unreachable { detail }
     }
 }
 
@@ -173,51 +289,4 @@ where
 
 fn silence(patience: Duration) -> eyre::Report {
     eyre!("no answer within {}s", patience.as_secs())
-}
-
-/// the machine's job for an order it took before, refused if that order was
-/// for something else
-async fn known(fleet: &Fleet, host: &Hostname, id: JobId, order: &Order) -> Result<ControlOutcome> {
-    let job = ask(fleet, host, ANSWER, |client| async move {
-        let mut log = client.attach(JobSelector::Id(id), 0, None).await?;
-        match log.next().await? {
-            Some(AttachmentEvent::Started(job)) => Ok(job),
-            _ => Err(eyre!("job {id} did not say what it is")),
-        }
-    })
-    .await?;
-
-    if job.source != order.source || job.action != order.action {
-        return Ok(ControlOutcome::Refused {
-            detail: format!(
-                "order {} was a {} of {}, job {id}",
-                order.id, job.action, job.source
-            ),
-        });
-    }
-    if job.state != JobState::Queued {
-        return Ok(ControlOutcome::Started { job: id.0 });
-    }
-    let view = ask(fleet, host, ANSWER, |mut client| async move {
-        client.view().await
-    });
-    Ok(match view.await?.running {
-        Some(running) if running.summary.id != id => ControlOutcome::Queued {
-            job: id.0,
-            behind: running.summary.id.0,
-        },
-        _ => ControlOutcome::Started { job: id.0 },
-    })
-}
-
-/// a machine that answered said no; anything else is one out of reach
-fn failed(error: eyre::Report) -> ControlOutcome {
-    match error.downcast::<Declined>() {
-        Ok(declined) => ControlOutcome::Refused {
-            detail: declined.message,
-        },
-        Err(error) => ControlOutcome::Unreachable {
-            detail: Unreach::of(error).to_string(),
-        },
-    }
 }

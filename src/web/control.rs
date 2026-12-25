@@ -18,6 +18,9 @@
 //!   session key: WireGuard and the tailnet policy say who calls, whatever
 //!   the session claims. tagged nodes share one login, so the device counts.
 //!
+//! a simulated fleet that anyone may read takes orders from anyone too, at a
+//! door of its own ([open]) that no real machine can be behind.
+//!
 //! an order that comes twice, from a second tap or through another serving
 //! host, is placed once: machines know the ids of the orders they took, and
 //! an order for a ref keeps the commit it was first pinned to ([Ledger]).
@@ -45,6 +48,7 @@ use sha2::{Digest, Sha256};
 use tokio::time::timeout;
 
 use super::{
+    fixture::Fixture,
     orders::Orders,
     session::{PROOF, Proven, Refused, Sessions, WINDOW},
     signin::{Caller, cors, recognize},
@@ -84,18 +88,34 @@ impl Control {
                 header::AUTHORIZATION,
                 HeaderName::from_static(PROOF),
             ]);
-        let desk = Desk {
-            control: self,
+        let door = Door::Signed(Signed {
+            sessions: self.sessions,
+            whois: self.whois,
+            policy: self.policy,
             taken: Taken::default(),
-            ledger: Ledger::default(),
             since: Timestamp::now(),
-        };
-        Ok(Router::new()
-            .route("/control", post(order))
-            .layer(DefaultBodyLimit::max(BODY))
-            .layer(cors)
-            .with_state(Arc::new(desk)))
+        });
+        Ok(route(door, self.orders).layer(cors))
     }
+}
+
+/// the same route over a simulated fleet, which takes orders from anyone, as
+/// `visitor`, without a session. it asks for the fixture itself, so that what
+/// an open door leads to is never a real machine
+pub fn open(fixture: Arc<Fixture>, visitor: Peer) -> Router {
+    route(Door::Open(visitor), Orders::Fixture(fixture))
+}
+
+fn route(door: Door, orders: Orders) -> Router {
+    let desk = Desk {
+        door,
+        orders,
+        ledger: Ledger::default(),
+    };
+    Router::new()
+        .route("/control", post(order))
+        .layer(DefaultBodyLimit::max(BODY))
+        .with_state(Arc::new(desk))
 }
 
 /// the fleet key orders go out with. a key that may only watch is refused,
@@ -138,9 +158,25 @@ pub fn path(body: &[u8]) -> String {
 }
 
 struct Desk {
-    control: Control,
-    taken: Taken,
+    door: Door,
+    orders: Orders,
     ledger: Ledger,
+}
+
+/// who gets in
+enum Door {
+    /// a browser signed in on the tailnet
+    Signed(Signed),
+    /// everyone, as this one, from the page the door is on: only [open]
+    /// makes one
+    Open(Peer),
+}
+
+struct Signed {
+    sessions: Arc<Sessions>,
+    whois: Whois,
+    policy: Policy,
+    taken: Taken,
     /// when this process began to remember what it took
     since: Timestamp,
 }
@@ -161,7 +197,7 @@ async fn order(
 ) -> Response {
     // read before anyone is let in, only so that a refusal can say what was
     // asked
-    let asked = Asked::read(&body, desk.control.orders.hosts());
+    let asked = Asked::read(&body, &desk.orders.hosts());
     let what = asked
         .as_ref()
         .map_or_else(|_| "something unreadable".to_owned(), Asked::to_string);
@@ -221,13 +257,124 @@ impl Desk {
         headers: &HeaderMap,
         body: &[u8],
     ) -> Result<Peer, Refusal> {
-        let Control {
-            sessions,
-            whois,
-            policy,
-            ..
-        } = &self.control;
-        let peer = recognize(whois, policy, caller)
+        match &self.door {
+            Door::Signed(signed) => signed.admit(caller, uri, headers, body).await,
+            Door::Open(visitor) if at_home(headers) => Ok(visitor.clone()),
+            Door::Open(_) => Err(Refusal {
+                status: StatusCode::FORBIDDEN,
+                why: "a page from elsewhere may not order anything here",
+                who: None,
+            }),
+        }
+    }
+
+    async fn carry_out(&self, asked: &Asked, peer: &Peer) -> Result<Vec<ControlResult>, String> {
+        let orders = &self.orders;
+        let (host, outcome) = match asked {
+            Asked::Deploy(deploy) => {
+                let origin = Origin::User {
+                    user: peer.login.clone(),
+                    host: peer.device.clone(),
+                };
+                return self.deploy(deploy, origin).await;
+            }
+            Asked::Cancel { host, job } => (host, orders.cancel(host, *job).await),
+            Asked::CatchUp { host } => (host, orders.catch_up(host).await),
+            Asked::Reboot { host } => (host, orders.reboot(host).await),
+        };
+        Ok(vec![ControlResult {
+            host: host.clone(),
+            outcome,
+        }])
+    }
+
+    /// orders every machine at once, all of them the same source
+    async fn deploy(&self, deploy: &Deploy, origin: Origin) -> Result<Vec<ControlResult>, String> {
+        let entry = self
+            .ledger
+            .entry(deploy, self.orders.era())
+            .ok_or_else(|| format!("order {} was for something else", deploy.id))?;
+        // a second try waits here for the first, and finds what it did
+        let mut progress = entry.progress.lock().await;
+
+        let source = match progress.source.clone() {
+            Some(source) => source,
+            None => match self.source(deploy).await {
+                Ok(source) => progress.source.insert(source).clone(),
+                Err(results) => return Ok(results),
+            },
+        };
+        let order = Order {
+            id: deploy.id,
+            source,
+            action: deploy.action,
+            options: NixOptions::default(),
+            origin,
+            now: false,
+        };
+
+        let jobs = &progress.jobs;
+        let results = join_all(deploy.hosts.iter().map(|host| async {
+            let outcome = match jobs.get(host) {
+                Some(outcome) => outcome.clone(),
+                None => self.orders.place(host, order.clone()).await,
+            };
+            ControlResult {
+                host: host.clone(),
+                outcome,
+            }
+        }))
+        .await;
+
+        progress.jobs.extend(
+            results
+                .iter()
+                .filter(|result| {
+                    matches!(
+                        result.outcome,
+                        ControlOutcome::Started { .. } | ControlOutcome::Queued { .. }
+                    )
+                })
+                .map(|result| (result.host.clone(), result.outcome.clone())),
+        );
+        Ok(results)
+    }
+
+    /// the source every machine of `deploy` gets, or each one's reason that
+    /// nobody could resolve the ref
+    async fn source(&self, deploy: &Deploy) -> Result<Source, Vec<ControlResult>> {
+        let orders = &self.orders;
+        let git_ref = match &deploy.wanted {
+            Wanted::Pinned(source) => return Ok(source.clone()),
+            Wanted::Ref(git_ref) => git_ref,
+        };
+        // the ref may have moved since another serving host placed this order
+        // on some of the machines
+        let placed = orders.source_of(deploy.id).await;
+        if let Some(source) = placed.filter(|source| source.git_ref() == Some(git_ref)) {
+            return Ok(source);
+        }
+        orders
+            .pin(&deploy.hosts, git_ref)
+            .await
+            .map_err(|failures| {
+                failures
+                    .into_iter()
+                    .map(|(host, outcome)| ControlResult { host, outcome })
+                    .collect()
+            })
+    }
+}
+
+impl Signed {
+    async fn admit(
+        &self,
+        caller: Caller,
+        uri: &Uri,
+        headers: &HeaderMap,
+        body: &[u8],
+    ) -> Result<Peer, Refusal> {
+        let peer = recognize(&self.whois, &self.policy, caller)
             .await
             .map_err(|stranger| Refusal {
                 status: stranger.status,
@@ -251,7 +398,8 @@ impl Desk {
             ));
         }
         let now = Timestamp::now();
-        let proven = sessions
+        let proven = self
+            .sessions
             .prove(&Method::POST, &path, headers, now)
             .map_err(|refused| {
                 let why = match refused {
@@ -280,103 +428,22 @@ impl Desk {
         }
         Ok(peer)
     }
+}
 
-    async fn carry_out(&self, asked: &Asked, peer: &Peer) -> Result<Vec<ControlResult>, String> {
-        let orders = &self.control.orders;
-        let (host, outcome) = match asked {
-            Asked::Deploy(deploy) => {
-                let origin = Origin::User {
-                    user: peer.login.clone(),
-                    host: peer.device.clone(),
-                };
-                return self.deploy(deploy, origin).await;
-            }
-            Asked::Cancel { host, job } => (host, orders.cancel(host, *job).await),
-            Asked::CatchUp { host } => (host, orders.catch_up(host).await),
-            Asked::Reboot { host } => (host, orders.reboot(host).await),
-        };
-        Ok(vec![ControlResult {
-            host: host.clone(),
-            outcome,
-        }])
-    }
-
-    /// orders every machine at once, all of them the same source
-    async fn deploy(&self, deploy: &Deploy, origin: Origin) -> Result<Vec<ControlResult>, String> {
-        let entry = self
-            .ledger
-            .entry(deploy)
-            .ok_or_else(|| format!("order {} was for something else", deploy.id))?;
-        // a second try waits here for the first, and finds what it did
-        let mut progress = entry.progress.lock().await;
-
-        let source = match progress.source.clone() {
-            Some(source) => source,
-            None => match self.source(deploy).await {
-                Ok(source) => progress.source.insert(source).clone(),
-                Err(results) => return Ok(results),
-            },
-        };
-        let order = Order {
-            id: deploy.id,
-            source,
-            action: deploy.action,
-            options: NixOptions::default(),
-            origin,
-            now: false,
-        };
-
-        let jobs = &progress.jobs;
-        let results = join_all(deploy.hosts.iter().map(|host| async {
-            let outcome = match jobs.get(host) {
-                Some(outcome) => outcome.clone(),
-                None => self.control.orders.place(host, order.clone()).await,
-            };
-            ControlResult {
-                host: host.clone(),
-                outcome,
-            }
-        }))
-        .await;
-
-        progress.jobs.extend(
-            results
-                .iter()
-                .filter(|result| {
-                    matches!(
-                        result.outcome,
-                        ControlOutcome::Started { .. } | ControlOutcome::Queued { .. }
-                    )
-                })
-                .map(|result| (result.host.clone(), result.outcome.clone())),
-        );
-        Ok(results)
-    }
-
-    /// the source every machine of `deploy` gets, or each one's reason that
-    /// nobody could resolve the ref
-    async fn source(&self, deploy: &Deploy) -> Result<Source, Vec<ControlResult>> {
-        let orders = &self.control.orders;
-        let git_ref = match &deploy.wanted {
-            Wanted::Pinned(source) => return Ok(source.clone()),
-            Wanted::Ref(git_ref) => git_ref,
-        };
-        // the ref may have moved since another serving host placed this order
-        // on some of the machines
-        let placed = orders.source_of(deploy.id).await;
-        if let Some(source) = placed.filter(|source| source.git_ref() == Some(git_ref)) {
-            return Ok(source);
-        }
-        orders
-            .pin(&deploy.hosts, git_ref)
-            .await
-            .map_err(|failures| {
-                failures
-                    .into_iter()
-                    .map(|(host, outcome)| ControlResult { host, outcome })
-                    .collect()
-            })
-    }
+/// whether a request comes from a page this very address served, or from no
+/// page at all: browsers name the page's origin on every POST
+fn at_home(headers: &HeaderMap) -> bool {
+    let Some(origin) = headers.get(header::ORIGIN) else {
+        return true;
+    };
+    let origin = origin
+        .to_str()
+        .ok()
+        .and_then(|origin| origin.split_once("://"));
+    let host = headers
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok());
+    origin.is_some_and(|(_, address)| Some(address) == host)
 }
 
 /// what this host took lately: the digest of what was signed, until it is too
@@ -401,6 +468,8 @@ struct Ledger(Mutex<VecDeque<Arc<Entry>>>);
 
 struct Entry {
     id: OrderId,
+    /// the [Orders::era] it was placed in: later ones know nothing of it
+    era: u64,
     wanted: Wanted,
     action: Action,
     progress: tokio::sync::Mutex<Progress>,
@@ -418,14 +487,18 @@ impl Ledger {
 
     /// the entry of `deploy`'s order, `None` when its id already stands for
     /// something else
-    fn entry(&self, deploy: &Deploy) -> Option<Arc<Entry>> {
+    fn entry(&self, deploy: &Deploy, era: u64) -> Option<Arc<Entry>> {
         let mut entries = self.0.lock().unwrap();
-        if let Some(entry) = entries.iter().find(|entry| entry.id == deploy.id) {
+        if let Some(entry) = entries
+            .iter()
+            .find(|entry| entry.id == deploy.id && entry.era == era)
+        {
             let same = entry.wanted == deploy.wanted && entry.action == deploy.action;
             return same.then(|| entry.clone());
         }
         let entry = Arc::new(Entry {
             id: deploy.id,
+            era,
             wanted: deploy.wanted.clone(),
             action: deploy.action,
             progress: Default::default(),

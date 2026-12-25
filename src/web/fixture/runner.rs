@@ -33,6 +33,19 @@ pub fn fetch(log: &mut Log, source: &Source, pin: Option<&str>) {
     }
 }
 
+/// nix finds no commit `source` names in the flake's repository
+pub fn misses_commit(log: &mut Log, source: &Source) {
+    let Source::Git { rev, git_ref } = source else {
+        return;
+    };
+    let git_ref = git_ref.as_deref().unwrap_or("main");
+    log.error(&format!(
+        "\u{1b}[31;1merror:\u{1b}[0m Cannot find Git revision '{rev}' in ref \
+         'refs/heads/{git_ref}' of repository 'ssh://git@github.com/{REPOSITORY}'! Please make \
+         sure that the rev exists on the ref you've specified or add allRefs = true; to fetchGit."
+    ));
+}
+
 /// what evaluating `host`'s system warns of
 pub fn evaluate(log: &mut Log, host: &str, platform: Platform) {
     match platform {

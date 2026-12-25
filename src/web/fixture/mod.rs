@@ -4,8 +4,11 @@
 //! and links, and serves job logs as frames, so everything past it is the
 //! code the real fleet runs through.
 
+mod build;
 mod flake;
+mod job;
 mod log;
+mod machine;
 mod nix;
 mod packages;
 mod past;
@@ -16,6 +19,9 @@ mod story;
 mod test;
 mod vitals;
 mod world;
+
+#[cfg(test)]
+pub use flake::commit;
 
 use std::{
     collections::BTreeSet,
@@ -38,8 +44,10 @@ use self::{
     world::{Found, STEP, World},
 };
 use super::{
+    control::{self, Control},
     fleet::Input,
     jobs::Jobs,
+    orders::Orders,
     push::{Push, endpoint_hash},
     session::Sessions,
     signin::Signin,
@@ -49,9 +57,10 @@ use super::{
     whois::{Peer, Policy, Whois},
 };
 use crate::{
-    client::{AttachmentEvent, FleetEvent, Link, Offline, Unreach},
+    client::{AttachmentEvent, Declined, FleetEvent, Link, Offline, Unreach},
     common::model::{
-        AttachFrame, Generation, Hostname, JobState, JobSummary, MachineView, Timestamp,
+        Admission, AttachFrame, CancelReport, Generation, Hostname, JobId, JobState, JobSummary,
+        MachineView, Order, Pinned, Rejection, Timestamp,
     },
     config::Key,
 };
@@ -90,6 +99,9 @@ struct Clock {
     turn: i64,
     /// how long the story runs before it starts over, in milliseconds
     period: i64,
+    /// how many times the world started over, and with it forgot what people
+    /// ordered
+    era: u64,
     /// where the timeline is, in milliseconds after [START]
     at: f64,
     /// timeline milliseconds per real millisecond; 0 holds the clock
@@ -133,6 +145,7 @@ impl Fixture {
                 world: World::seed(START),
                 turn: 0,
                 period,
+                era: 0,
                 at: 0.0,
                 speed,
                 told: vec![None; MACHINES.len()],
@@ -172,8 +185,8 @@ impl Fixture {
     }
 
     /// the whole simulated site, served at `origin`: the fleet, its clock,
-    /// and, unless `open`, signing in on the same address as
-    /// [Fixture::viewer], with a session key made up for this run
+    /// orders for its machines, and, unless `open`, signing in on the same
+    /// address as [Fixture::viewer], with a session key made up for this run
     pub fn site(
         self: &Arc<Self>,
         web_dir: Option<PathBuf>,
@@ -198,31 +211,40 @@ impl Fixture {
                 served_by: "lab".parse()?,
                 access,
                 push: Some(Push::Fixed(Self::push())),
-                control: false,
+                control: true,
             },
         );
         let _ = self.jobs.set(site.jobs.clone());
         source.feed(site.inputs.clone());
 
         let router = site.router.merge(self.routes());
+        let peer = Peer {
+            login: viewer.login.clone(),
+            device: viewer.device,
+            tagged: false,
+            capabilities: BTreeSet::new(),
+        };
         if open {
-            return Ok(router);
+            return Ok(router.merge(control::open(self.clone(), peer)));
         }
+        let policy = Policy {
+            capability: String::new(),
+            logins: vec![viewer.login],
+        };
         let signin = Signin {
-            sessions,
-            whois: Whois::Fixed(Peer {
-                login: viewer.login.clone(),
-                device: viewer.device,
-                tagged: false,
-                capabilities: BTreeSet::new(),
-            }),
-            policy: Policy {
-                capability: String::new(),
-                logins: vec![viewer.login],
-            },
+            sessions: sessions.clone(),
+            whois: Whois::Fixed(peer.clone()),
+            policy: policy.clone(),
             origin: origin.to_owned(),
         };
-        Ok(router.merge(signin.router()?))
+        let control = Control {
+            sessions,
+            whois: Whois::Fixed(peer),
+            policy,
+            origin: origin.to_owned(),
+            orders: Orders::Fixture(self.clone()),
+        };
+        Ok(router.merge(signin.router()?).merge(control.router()?))
     }
 
     /// tells the aggregator what every machine says, then runs the clock
@@ -255,12 +277,24 @@ impl Fixture {
     /// moves the timeline to where `to` says, which it decides once the move
     /// before has reached the aggregator
     async fn move_to(&self, to: impl FnOnce(&mut Clock) -> f64) -> Status {
+        self.change(|clock| {
+            let at = to(clock);
+            clock.move_to(at);
+            clock.status()
+        })
+        .await
+    }
+
+    /// has `change` do something to the fleet, and answers once the site
+    /// shows what came of it
+    async fn change<T>(&self, change: impl FnOnce(&mut Clock) -> T) -> T {
         let _moving = self.moving.lock().await;
-        let (rewound, inputs, status) = {
+        let (rewound, inputs, answer) = {
             let mut clock = self.clock.lock().unwrap();
-            let at = to(&mut clock);
-            let rewound = clock.move_to(at);
-            (rewound, clock.tell(rewound), clock.status())
+            let era = clock.era;
+            let answer = change(&mut clock);
+            let rewound = clock.era != era;
+            (rewound, clock.tell(rewound), answer)
         };
         if rewound && let Some(jobs) = self.jobs.get() {
             jobs.forget();
@@ -274,7 +308,89 @@ impl Fixture {
             }
         }
         self.moved.send_replace(());
-        status
+        answer
+    }
+
+    /// has `ask` ask something of `host`, which has to be in reach
+    async fn ask<T>(
+        &self,
+        host: &Hostname,
+        ask: impl FnOnce(&mut World, usize) -> Result<T>,
+    ) -> Result<T> {
+        let at = place(host)?;
+        self.change(|clock| {
+            clock.reach(at)?;
+            ask(&mut clock.world, at)
+        })
+        .await
+    }
+
+    /// places `order` on `host`, now
+    pub async fn deploy(
+        &self,
+        host: &Hostname,
+        order: Order,
+    ) -> Result<Result<Admission, Rejection>> {
+        self.ask(host, |world, at| Ok(world.order(at, order))).await
+    }
+
+    pub async fn cancel(&self, host: &Hostname, job: JobId) -> Result<CancelReport> {
+        self.ask(host, |world, at| Ok(world.cancel(at, job))).await
+    }
+
+    pub async fn catch_up(&self, host: &Hostname) -> Result<Pinned> {
+        self.ask(host, |world, at| Ok(world.look_up(at))).await
+    }
+
+    pub async fn reboot(&self, host: &Hostname) -> Result<()> {
+        self.ask(host, |world, at| match world.reboot(at) {
+            true => Ok(()),
+            false => Err(Declined {
+                host: host.clone(),
+                message: "a job is activating, reboot after it finishes".into(),
+            }
+            .into()),
+        })
+        .await
+    }
+
+    /// the commit `git_ref` points at, from the first of `hosts` that can
+    /// tell, or why each of them could not
+    pub fn pin(
+        &self,
+        hosts: &[Hostname],
+        git_ref: &str,
+    ) -> Result<Pinned, Vec<(Hostname, eyre::Report)>> {
+        let clock = self.clock.lock().unwrap();
+        let resolve = |host: &Hostname| -> Result<Pinned> {
+            clock.reach(place(host)?)?;
+            clock.world.resolve(git_ref).ok_or_else(|| {
+                let message = format!(
+                    "cannot resolve {git_ref}: fatal: couldn't find remote ref refs/heads/{git_ref}"
+                );
+                let host = host.clone();
+                Declined { host, message }.into()
+            })
+        };
+        let mut failures = Vec::new();
+        for host in hosts {
+            match resolve(host) {
+                Ok(pinned) => return Ok(pinned),
+                Err(error) => failures.push((host.clone(), error)),
+            }
+        }
+        Err(failures)
+    }
+
+    /// the job `host` runs
+    pub fn running(&self, host: &Hostname) -> Result<Option<JobId>> {
+        let at = place(host)?;
+        Ok(self.clock.lock().unwrap().world.running(at))
+    }
+
+    /// raised whenever the fleet forgot what people ordered
+    pub fn era(&self) -> u64 {
+        self.clock.lock().unwrap().era
     }
 
     /// the moment it is in the simulated fleet
@@ -346,22 +462,32 @@ fn place(host: &Hostname) -> Result<usize> {
 }
 
 impl Clock {
-    /// whether the world started over to get there
-    fn move_to(&mut self, at: f64) -> bool {
+    /// the world starts over to get to a moment before the one it is at
+    fn move_to(&mut self, at: f64) {
         let target = at as i64;
         let turn = target / self.period;
         let local = (target % self.period) / STEP * STEP;
         let base = START + turn * self.period;
-        let rewound = turn != self.turn || base + local < self.world.now;
-        if rewound {
+        if turn != self.turn || base + local < self.world.now {
             self.world = World::seed(base);
             self.turn = turn;
+            self.era += 1;
         }
         while self.world.now < base + local {
             self.world.step();
         }
         self.at = at;
-        rewound
+    }
+
+    /// whether machine `at` answers, or why not
+    fn reach(&self, at: usize) -> Result<()> {
+        match self.world.reachable(at) {
+            (true, _) => Ok(()),
+            (false, seen) => Err(Unreach::Offline(Offline {
+                last_seen: Some(seen),
+            })
+            .into()),
+        }
     }
 
     /// what the machines say that they did not say before, or everything

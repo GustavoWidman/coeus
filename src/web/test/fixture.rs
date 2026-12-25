@@ -5,6 +5,7 @@ use std::{sync::Arc, time::Duration};
 use axum::{
     Router,
     body::Body,
+    extract::connect_info::MockConnectInfo,
     http::{Request, StatusCode},
 };
 use serde_json::Value;
@@ -23,18 +24,22 @@ use crate::{
     },
 };
 
-const ORIGIN: &str = "http://127.0.0.1:7979";
+pub const ORIGIN: &str = "http://127.0.0.1:7979";
 
 const MINUTE: i64 = 60_000;
 
-/// the simulated fleet's site, its clock held at 0, open to anyone
-fn simulated() -> (Arc<Fixture>, Router) {
-    let fixture = Fixture::new(Scenario::Instrument, 0.0);
-    let router = fixture.site(None, ORIGIN, true).unwrap();
-    (fixture, router)
+pub fn caller() -> Caller {
+    Caller("127.0.0.1:50000".parse().unwrap())
 }
 
-async fn seek(router: &Router, t: f64) -> Value {
+/// the simulated fleet's site, its clock held at 0, open to anyone
+pub fn simulated() -> (Arc<Fixture>, Router) {
+    let fixture = Fixture::new(Scenario::Instrument, 0.0);
+    let router = fixture.site(None, ORIGIN, true).unwrap();
+    (fixture, router.layer(MockConnectInfo(caller())))
+}
+
+pub async fn seek(router: &Router, t: f64) -> Value {
     post_seek(router, &format!("t={t}")).await
 }
 
@@ -48,12 +53,12 @@ async fn post_seek(router: &Router, query: &str) -> Value {
 }
 
 /// the fleet as a browser first sees it
-async fn fleet_at(router: &Router) -> Value {
+pub async fn fleet_at(router: &Router) -> Value {
     let mut events = Events::open(router, "/api/stream", &[]).await;
     events.next().await.unwrap().data
 }
 
-fn machine<'a>(snapshot: &'a Value, host: &str) -> &'a Value {
+pub fn machine<'a>(snapshot: &'a Value, host: &str) -> &'a Value {
     snapshot["machines"]
         .as_array()
         .unwrap()
@@ -383,9 +388,10 @@ async fn a_job_the_fleet_never_ran_is_not_found() {
 #[tokio::test]
 async fn signing_in_to_the_simulated_fleet_opens_its_stream() {
     let fixture = Fixture::new(Scenario::Instrument, 0.0);
-    let router = fixture.site(None, ORIGIN, false).unwrap().layer(
-        axum::extract::connect_info::MockConnectInfo(Caller("127.0.0.1:50000".parse().unwrap())),
-    );
+    let router = fixture
+        .site(None, ORIGIN, false)
+        .unwrap()
+        .layer(MockConnectInfo(caller()));
 
     let response = get(&router, "/api/stream", &[]).await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
@@ -408,7 +414,7 @@ async fn signing_in_to_the_simulated_fleet_opens_its_stream() {
     assert_eq!(snapshot.data["machines"].as_array().unwrap().len(), 6);
 }
 
-async fn read(router: &Router, path: &str) -> Value {
+pub async fn read(router: &Router, path: &str) -> Value {
     let response = get(router, path, &[]).await;
     assert_eq!(response.status(), StatusCode::OK, "{path}");
     serde_json::from_str(&body(response).await).unwrap()
