@@ -3,6 +3,7 @@
 mod ansi;
 mod commits;
 mod diff;
+mod failure;
 mod filter;
 mod flake;
 mod fold;
@@ -17,6 +18,7 @@ pub const FLAKE_FEATURES: &str = "nix-command flakes pipe-operators";
 
 pub use ansi::strip_ansi;
 pub use commits::GitCache;
+pub use failure::*;
 pub use filter::*;
 pub use flake::FlakeRepo;
 pub use fold::*;

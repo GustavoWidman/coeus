@@ -39,7 +39,7 @@ fn keeps_everything_the_fold_reads() {
         assert_eq!(all.progress(), kept.progress());
         assert_eq!(all.evaluated(), kept.evaluated());
         assert!(all.tail().eq(kept.tail()));
-        assert_eq!(all.last_error(), kept.last_error());
+        assert_eq!(all.cause(), kept.cause());
     }
 }
 

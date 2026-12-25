@@ -100,27 +100,46 @@ fn tails_the_failing_build() {
 }
 
 #[test]
-fn explains_a_failure_with_the_last_error() {
+fn explains_a_failure_with_the_build_that_broke() {
     let fold = folded(FAILING);
     assert_eq!(fold.progress().builds, tally(2, 3, 0, 1));
 
     let failure = fold.failure(Phase::Building);
     assert_eq!(failure.phase, Phase::Building);
-    assert_eq!(
-        failure.message,
-        "Cannot build '/nix/store/g1w6lisiqps834vb8k4nkvlkihfsrr4b-coeus-broken-1794500001.drv'."
-    );
+    assert_eq!(failure.message, "coeus-broken-1794500001 failed to build");
     assert_eq!(failure.tail.len(), 20);
-    assert!(failure.tail.iter().all(|line| !line.contains('\u{1b}')));
-    assert!(
-        failure
-            .tail
-            .iter()
-            .any(|line| line.ends_with("> fatal: something went wrong"))
-    );
+    assert_eq!(failure.tail[0], "coeus-broken-1794500001> broken line 7");
     assert_eq!(
-        failure.tail.last().map(|line| line.trim()),
-        Some("nix log /nix/store/g1w6lisiqps834vb8k4nkvlkihfsrr4b-coeus-broken-1794500001.drv")
+        failure.tail[19],
+        "coeus-broken-1794500001> fatal: something went wrong"
+    );
+}
+
+#[test]
+fn the_builds_a_failure_blocked_do_not_replace_its_cause() {
+    let mut fold = LogFold::new();
+    for (level, text) in [
+        (
+            0,
+            "error: Cannot build '/nix/store/00000000000000000000000000000001-sprocket-1.2.drv'.\n       Reason: builder failed with exit code 2.\n       Last 2 log lines:\n       > cc main.c\n       > main.c:3:1: error: expected ';'",
+        ),
+        (
+            0,
+            "error: Cannot build '/nix/store/00000000000000000000000000000002-gearbox-0.4.drv'.\n       Reason: 1 dependency failed.\n       Output paths:\n         /nix/store/00000000000000000000000000000003-gearbox-0.4",
+        ),
+    ] {
+        let event = serde_json::json!({ "action": "msg", "level": level, "msg": text });
+        fold.feed(&format!("@nix {event}"));
+    }
+
+    let failure = fold.failure(Phase::Building);
+    assert_eq!(failure.message, "sprocket-1.2 failed to build");
+    assert_eq!(
+        failure.tail,
+        [
+            "sprocket-1.2> cc main.c",
+            "sprocket-1.2> main.c:3:1: error: expected ';'"
+        ]
     );
 }
 
@@ -134,7 +153,7 @@ fn explains_an_error_with_a_trace_by_its_cause() {
     ));
 
     assert_eq!(
-        fold.last_error(),
+        fold.cause(),
         Some("Failed to fetch git repository 'https://github.com/owner/nix'")
     );
 }

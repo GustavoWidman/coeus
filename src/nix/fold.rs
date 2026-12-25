@@ -1,6 +1,9 @@
 use std::collections::{HashMap, VecDeque};
 
-use super::{Activity, ActivityId, Counts, Event, Level, Line, Report, Start, ansi};
+use super::{
+    Activity, ActivityId, Counts, Event, Fault, Level, Line, NixError, Report, Start, ansi,
+    drv_name,
+};
 use crate::common::model::{Failure, Phase, Progress, Tally};
 
 /// folds a nix log, event by event, into what a deployment shows of it: the
@@ -16,7 +19,18 @@ pub struct LogFold {
     /// running builds, oldest first
     building: Vec<(ActivityId, String)>,
     tail: Tail,
+    /// what the last error said went wrong
     error: Option<String>,
+    broken: Option<Broken>,
+}
+
+/// the first derivation that did not build for a reason of its own, which
+/// every error after it follows from
+#[derive(Debug)]
+struct Broken {
+    title: String,
+    /// its builder's last lines
+    tail: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -68,9 +82,14 @@ impl LogFold {
         self.evaluated
     }
 
-    /// the first line of the last error nix reported, without its `error:`
-    pub fn last_error(&self) -> Option<&str> {
-        self.error.as_deref()
+    /// what went wrong, in one line: the first derivation that broke, since
+    /// nix's later errors name the ones that needed it, else what its last
+    /// error says
+    pub fn cause(&self) -> Option<&str> {
+        self.broken
+            .as_ref()
+            .map(|broken| broken.title.as_str())
+            .or(self.error.as_deref())
     }
 
     /// the last lines of output, oldest first, build lines prefixed by the
@@ -80,10 +99,14 @@ impl LogFold {
     }
 
     pub fn failure(&self, phase: Phase) -> Failure {
+        let builder = self.broken.as_ref().map(|broken| &broken.tail);
         Failure {
             phase,
-            message: self.last_error().unwrap_or("nix failed").to_owned(),
-            tail: self.tail().map(str::to_owned).collect(),
+            message: self.cause().unwrap_or("nix failed").to_owned(),
+            tail: match builder.filter(|tail| !tail.is_empty()) {
+                Some(tail) => tail.clone(),
+                None => self.tail().map(str::to_owned).collect(),
+            },
         }
     }
 
@@ -164,7 +187,22 @@ impl LogFold {
             return;
         }
 
-        self.error = Some(headline(text));
+        let error = NixError::parse(text);
+        self.error = Some(error.title());
+        if let Fault::Build(fault) = &error.fault
+            && self.broken.is_none()
+        {
+            let name = drv_name(&fault.drv);
+            let skipped = error.quotes().count().saturating_sub(Failure::TAIL);
+            self.broken = Some(Broken {
+                title: error.title(),
+                tail: error
+                    .quotes()
+                    .skip(skipped)
+                    .map(|line| format!("{name}> {line}"))
+                    .collect(),
+            });
+        }
     }
 
     fn is_copy_path(&self, id: Option<ActivityId>) -> bool {
@@ -215,26 +253,6 @@ impl Tail {
     }
 }
 
-/// what an error message says went wrong, without its `error:`. an error with
-/// a trace opens on a bare `error:` and names its cause in the last one.
-fn headline(text: &str) -> String {
-    let text = ansi::strip_ansi(text);
-    let first = text.lines().next().unwrap_or_default().trim();
-
-    let line = match first.strip_prefix("error:").map(str::trim) {
-        Some("") => text
-            .lines()
-            .filter_map(|line| line.trim().strip_prefix("error:"))
-            .map(str::trim)
-            .rfind(|cause| !cause.is_empty())
-            .unwrap_or_default(),
-        Some(cause) => cause,
-        None => first,
-    };
-
-    line.to_owned()
-}
-
 fn tally_of(counts: Counts) -> Tally {
     let narrow = |count: u64| u32::try_from(count).unwrap_or(u32::MAX);
     Tally {
@@ -243,11 +261,4 @@ fn tally_of(counts: Counts) -> Tally {
         running: narrow(counts.running),
         failed: narrow(counts.failed),
     }
-}
-
-/// `/nix/store/<hash>-hello-2.12.drv` is `hello-2.12`
-fn drv_name(path: &str) -> &str {
-    let file = path.rsplit('/').next().unwrap_or(path);
-    let file = file.strip_suffix(".drv").unwrap_or(file);
-    file.split_once('-').map_or(file, |(_, name)| name)
 }

@@ -246,7 +246,7 @@ pub async fn ship(stock: &Stock, plan: &Plan<'_>, console: &Console) -> Result<S
         }
     }
     if !child.wait().await?.success() {
-        let why = fold.last_error().unwrap_or("nix copy failed");
+        let why = fold.cause().unwrap_or("nix copy failed");
         // sudo that asks a password cannot run nix's daemon, so a login
         // that is not root ships as itself, which only a trusted user may
         if matches!(stock.privilege, Privilege::SudoPassword(_)) && why.contains("signature") {
@@ -326,7 +326,7 @@ pub async fn fleet_coeus(
         if Ssh::lost(status) {
             bail!("the connection to {host} dropped while building its coeus");
         }
-        let mut why = fold.last_error().unwrap_or("nix build failed").to_owned();
+        let mut why = fold.cause().unwrap_or("nix build failed").to_owned();
         let tail: Vec<&str> = fold.tail().collect();
         for line in &tail[tail.len().saturating_sub(3)..] {
             why.push_str("\n  ");

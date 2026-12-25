@@ -619,7 +619,7 @@ async fn activation_output_reaches_the_log_in_order() {
         .unwrap();
 
     assert_eq!(exit.status.code(), Some(3));
-    assert_eq!(feed.fold().last_error(), Some("boom"));
+    assert_eq!(feed.fold().cause(), Some("boom"));
     drop(feed);
     writer.flush().unwrap();
 
