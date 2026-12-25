@@ -25,7 +25,7 @@ use super::{
     session::{DeviceKey, Jwk, Proof, Sessions, fresh, signature},
     tls::TlsListener,
     view::{SignedIn, Viewer},
-    whois::{Policy, Verdict, Whois},
+    whois::{Peer, Policy, Verdict, Whois},
 };
 use crate::common::model::Timestamp;
 
@@ -68,14 +68,9 @@ pub struct Signin {
 impl Signin {
     /// the sign-in routes, open to the public origin alone
     pub fn router(self) -> Result<Router> {
-        let cors = CorsLayer::new()
-            .allow_origin(
-                HeaderValue::from_str(&self.origin)
-                    .wrap_err_with(|| format!("{} is not an origin", self.origin))?,
-            )
+        let cors = cors(&self.origin)?
             .allow_methods([Method::GET, Method::POST])
-            .allow_headers([header::CONTENT_TYPE])
-            .allow_private_network(true);
+            .allow_headers([header::CONTENT_TYPE]);
 
         Ok(Router::new()
             .route("/auth/ping", get(|| async { StatusCode::NO_CONTENT }))
@@ -85,9 +80,60 @@ impl Signin {
     }
 }
 
+/// lets a page loaded from `origin` call a site on the tailnet, and no other
+pub fn cors(origin: &str) -> Result<CorsLayer> {
+    let origin =
+        HeaderValue::from_str(origin).wrap_err_with(|| format!("{origin} is not an origin"))?;
+    Ok(CorsLayer::new()
+        .allow_origin(origin)
+        .allow_private_network(true))
+}
+
+/// a caller the tailnet policy does not let in
+pub struct Stranger {
+    pub status: StatusCode,
+    pub why: &'static str,
+    /// who it is, when tailscale could tell
+    pub who: Option<Peer>,
+}
+
+/// who `caller` is, if the tailnet policy lets it in
+pub async fn recognize(
+    whois: &Whois,
+    policy: &Policy,
+    Caller(caller): Caller,
+) -> Result<Peer, Stranger> {
+    let address = caller.ip().to_canonical();
+    let forbidden = |why, who| Stranger {
+        status: StatusCode::FORBIDDEN,
+        why,
+        who,
+    };
+    let peer = match whois.ask(address).await {
+        Ok(Some(peer)) => peer,
+        Ok(None) => return Err(forbidden("not a tailnet peer", None)),
+        Err(error) => {
+            warn!("could not tell who {address} is: {error:#}");
+            return Err(Stranger {
+                status: StatusCode::SERVICE_UNAVAILABLE,
+                why: "tailscale did not answer",
+                who: None,
+            });
+        }
+    };
+    match policy.judge(&peer) {
+        Verdict::Welcome => Ok(peer),
+        Verdict::Tagged => Err(forbidden(
+            "the tailnet policy grants this tagged node no access",
+            Some(peer),
+        )),
+        Verdict::NotGranted => Err(forbidden("the tailnet policy grants no access", Some(peer))),
+    }
+}
+
 async fn session(
     State(signin): State<Arc<Signin>>,
-    ConnectInfo(Caller(peer)): ConnectInfo<Caller>,
+    ConnectInfo(caller): ConnectInfo<Caller>,
     Json(request): Json<SignIn>,
 ) -> Response {
     let refused = |status: StatusCode, why: &'static str| (status, why).into_response();
@@ -107,28 +153,15 @@ async fn session(
         return refused(StatusCode::BAD_REQUEST, "the signature is not the key's");
     }
 
-    let address = peer.ip().to_canonical();
-    let peer = match signin.whois.ask(address).await {
-        Ok(Some(peer)) => peer,
-        Ok(None) => return refused(StatusCode::FORBIDDEN, "not a tailnet peer"),
-        Err(error) => {
-            warn!("could not tell who {address} is: {error:#}");
-            return refused(StatusCode::SERVICE_UNAVAILABLE, "tailscale did not answer");
+    let peer = match recognize(&signin.whois, &signin.policy, caller).await {
+        Ok(peer) => peer,
+        Err(stranger) => {
+            if let Some(peer) = &stranger.who {
+                info!("refused {} on {}: not granted", peer.login, peer.device);
+            }
+            return refused(stranger.status, stranger.why);
         }
     };
-    match signin.policy.judge(&peer) {
-        Verdict::Welcome => {}
-        Verdict::Tagged => {
-            return refused(
-                StatusCode::FORBIDDEN,
-                "the tailnet policy grants this tagged node no access",
-            );
-        }
-        Verdict::NotGranted => {
-            info!("refused {} on {}: not granted", peer.login, peer.device);
-            return refused(StatusCode::FORBIDDEN, "the tailnet policy grants no access");
-        }
-    }
 
     let session = signin.sessions.issue(peer.login, peer.device, key, now);
     info!(
