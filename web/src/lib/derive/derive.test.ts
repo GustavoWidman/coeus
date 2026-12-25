@@ -23,7 +23,7 @@ import { telling } from './builds.ts';
 import { foremost, result, standing, story, type Find } from './deployment.ts';
 import { course, doing, eta, overall, read, stateOf, TYPICAL, usual, went } from './job.ts';
 import { behind, broken, status } from './machine.ts';
-import { kind, title } from './source.ts';
+import { kind, runs, title } from './source.ts';
 
 const failed: OutcomeView = {
 	kind: 'failed',
@@ -245,6 +245,7 @@ test('a source is called by its commit, its tree or its number', () => {
 	const tree = { kind: 'snapshot', label: 'altar:~/nix-config', nar_hash: '' } as const;
 	expect(title(tree, commits)).toBe('nix-config (working tree)');
 	expect(kind('switch', { kind: 'generation', number: 4 })).toBe('rollback');
+	expect([git('91f0e2a623'), tree, null].map(runs)).toEqual(['91f0e2a', 'a working tree', '']);
 });
 
 test('of many builds, what failed comes first, then what runs, then what took longest', () => {

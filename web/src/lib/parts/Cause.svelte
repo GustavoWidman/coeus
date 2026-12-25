@@ -2,10 +2,10 @@
 <script lang="ts">
 	import Act from '#lib/control/Act.svelte';
 	import { again, orders, retry } from '#lib/control/orders.svelte.ts';
-	import { clock, names, short } from '#lib/derive/format.ts';
+	import { clock, names } from '#lib/derive/format.ts';
 	import { cause as told, phase, stateOf } from '#lib/derive/job.ts';
 	import { behind, status } from '#lib/derive/machine.ts';
-	import { changes } from '#lib/derive/source.ts';
+	import { changes, runs } from '#lib/derive/source.ts';
 	import Glyph from '#lib/dial/Glyph.svelte';
 	import { nav } from '#lib/nav/router.svelte.ts';
 	import { href } from '#lib/nav/routes.ts';
@@ -52,9 +52,9 @@
 		if (!changes(job.action)) return 'It was a preview, so the machine is as it was.';
 		const st = card?.state;
 		if (!st) return '';
-		const runs = st.deployed?.kind === 'git' ? `${host} still runs ${short(st.deployed.rev)}` : '';
+		if (!st.deployed) return '';
 		const late = behind(st);
-		return runs && `${runs}${late ? `, ${late} behind` : ''}.`;
+		return `${host} still runs ${runs(st.deployed)}${late ? `, ${late} behind` : ''}.`;
 	});
 	/** the last of it says the most, and the whole of it is in the log */
 	const excerpt = $derived(cause?.excerpt.slice(width.phone ? -5 : 0) ?? []);

@@ -2,6 +2,7 @@
 <script lang="ts">
 	import { ago, names, plural, short } from '#lib/derive/format.ts';
 	import { behind } from '#lib/derive/machine.ts';
+	import { runs } from '#lib/derive/source.ts';
 	import { go } from '#lib/nav/router.svelte.ts';
 	import Dialog from '#lib/shell/Dialog.svelte';
 	import { fleet } from '#lib/stream/fleet.svelte.ts';
@@ -82,9 +83,8 @@
 		if (!awake(card)) return 'out of reach, catches up later';
 		const { state } = card;
 		const late = behind(state);
-		const runs = state?.deployed?.kind === 'git' ? short(state.deployed.rev) : '';
 		const job = state?.running ? 'busy, so it waits its turn' : '';
-		return job || [runs, late ? `${late} behind` : ''].filter(Boolean).join(', ');
+		return job || [runs(state?.deployed), late ? `${late} behind` : ''].filter(Boolean).join(', ');
 	};
 
 	const order = draw();
