@@ -124,11 +124,35 @@ urls = []
     assert_eq!(settings.web.signin.port, 45730);
     assert_eq!(settings.web.signin.capability, "r3dlust.com/cap/coeus");
     assert!(settings.web.signin.logins.is_empty());
+    assert_eq!(settings.web.control, None, "watching is all it may do");
     assert_eq!(settings.web.tunnel, None);
     assert_eq!(settings.web.readiness.interval, Duration::from_secs(2));
     assert_eq!(settings.web.readiness.up_after.get(), 3);
     assert_eq!(settings.web.readiness.down_after.get(), 5);
     assert_eq!(settings.web.push, None);
+}
+
+#[test]
+fn orders_take_a_key_file_of_their_own() {
+    let example =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("web.example.toml"))
+            .unwrap();
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let load = |control: &str| {
+        std::fs::write(file.path(), format!("{example}\n{control}")).unwrap();
+        WebSettings::load(file.path()).map(|settings| settings.web.control)
+    };
+
+    let named = load("[settings.web.control]\nkey_file = \"/run/agenix/coeus-key\"");
+    assert_eq!(
+        named.unwrap(),
+        Some(ControlSettings {
+            key_file: "/run/agenix/coeus-key".into()
+        })
+    );
+    assert_eq!(load("").unwrap(), None);
+    // never quietly the key the site watches with
+    assert!(load("[settings.web.control]").is_err());
 }
 
 #[test]

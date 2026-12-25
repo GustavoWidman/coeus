@@ -40,6 +40,12 @@ urls = [
 capability = "example.com/cap/coeus"
 logins = []
 
+# lets the app deploy, cancel, catch up, roll back and reboot, on the sign-in
+# addresses alone; without it the app only watches. the key is the fleet key,
+# used for orders and nothing else, and a read-only one is refused at start
+# [settings.web.control]
+# key_file = "/run/agenix/coeus-key"
+
 # the cloudflare tunnel this machine connects to while it can serve: tailscale
 # running, in touch with its coordination server and relays, and this
 # machine's coeusd answering on 127.0.0.1 at its inventory port. cloudflared
