@@ -237,7 +237,8 @@ impl Fleet<'_> {
     /// `deployed` ref that sleeping machines follow to the same commit, so
     /// both the ref deployed and any ref found at the commit lead to it. once
     /// a newer order moved past the commit no machine takes it anymore, and
-    /// only those that did have a row.
+    /// only those that did have a row. a commit ordered again is followed
+    /// from its last order.
     fn followers(
         &self,
         order: u64,
@@ -245,7 +246,7 @@ impl Fleet<'_> {
         rev: &str,
         git_ref: Option<&str>,
     ) -> Vec<DeploymentRow> {
-        let caught_up: Vec<(Place, &Arc<JobCard>)> = self.past.caught_up(rev).collect();
+        let caught_up: Vec<(Place, &Arc<JobCard>)> = self.past.caught_up(order).collect();
         let led = |to: &str| {
             git_ref == Some(to)
                 || caught_up.iter().any(|(_, job)| {
@@ -253,6 +254,7 @@ impl Fleet<'_> {
                 })
         };
         let newest = git_ref.is_none_or(|git_ref| self.past.is_newest(git_ref, order));
+        let last = self.past.is_last(rev, order);
 
         let row = |(place, card): (Place, &Versioned<Arc<MachineCard>>)| {
             if ordered.iter().any(|ordered| ordered.place == place) {
@@ -274,6 +276,8 @@ impl Fleet<'_> {
 
             let verdict = match (job, runs_it) {
                 (Some(job), runs_it) => caught(job, runs_it, awaited),
+                (None, _) if !last => return None,
+                (None, true) if self.past.brought(place, rev, order) => return None,
                 (None, true) if at_target || on_the_way => Verdict::CaughtUp,
                 (None, false) if awaited => Verdict::Pending,
                 (None, _) => return None,
