@@ -2,7 +2,6 @@ import { describe, expect, test } from 'vitest';
 import {
 	RENEW_AFTER,
 	b64url,
-	claims,
 	due,
 	proof,
 	requestMessage,
@@ -55,17 +54,6 @@ describe('proof', () => {
 		expect(await crypto.subtle.verify(SHA256, pair.publicKey, bytes(sig), text(message))).toBe(
 			true
 		);
-	});
-});
-
-describe('claims', () => {
-	test('reads when a token was issued and when it ends', () => {
-		expect(claims(token(T, T + 1))).toEqual({ iat: T, exp: T + 1 });
-	});
-
-	test('reads nothing from a token that is not one', () => {
-		expect(claims('nonsense')).toBeNull();
-		expect(claims('v1.!!!.mac')).toBeNull();
 	});
 });
 

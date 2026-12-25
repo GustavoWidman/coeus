@@ -42,20 +42,6 @@ export const b64url = (bytes: ArrayBuffer | Uint8Array) => {
 
 const text = (s: string) => new TextEncoder().encode(s);
 
-/** what a token says about itself; its MAC is the server's to check */
-export function claims(token: string): { iat: Ms; exp: Ms } | null {
-	const part = token.split('.')[1];
-	if (!part) return null;
-	try {
-		const json = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/')));
-		return typeof json.iat === 'number' && typeof json.exp === 'number'
-			? { iat: json.iat, exp: json.exp }
-			: null;
-	} catch {
-		return null;
-	}
-}
-
 /** what a request's `Coeus-Proof` signs */
 export const requestMessage = (method: string, path: string, ts: Ms, tokenHash: string) =>
 	`coeus-req-v1\n${method}\n${path}\n${ts}\n${tokenHash}`;
