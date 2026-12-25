@@ -1,5 +1,6 @@
 <!-- One machine: what it runs, how loaded it is, what it did, and what it can go back to. -->
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import Act from '#lib/control/Act.svelte';
 	import { catchUp, orders, reboot, rollback } from '#lib/control/orders.svelte.ts';
 	import { sheet } from '#lib/control/sheet.svelte.ts';
@@ -36,6 +37,11 @@
 	const jobs = $derived.by(() => {
 		const known = new Set(near.map((j) => j.id));
 		return [...near, ...older.items.filter((j) => !known.has(j.id))].sort((a, b) => b.id - a.id);
+	});
+
+	const newest = $derived(st?.recent[0]?.id);
+	$effect(() => {
+		if (newest !== undefined) untrack(() => void older.meet(st!.recent));
 	});
 
 	const kept = generations(host);

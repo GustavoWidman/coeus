@@ -43,7 +43,8 @@ export const older = new Pages<DeploymentView, DeploymentPage>(
 	(page) => {
 		fleet.learn(page.commits);
 		return page.deployments;
-	}
+	},
+	(d) => d.order
 );
 
 const jobs = new Map<string, Pages<JobCard, JobPage>>();
@@ -55,7 +56,8 @@ export function olderJobs(host: string) {
 		known = new Pages<JobCard, JobPage>(
 			(last) => `${api('machines', host, 'jobs')}?limit=${PAGE}${last ? `&before=${last.id}` : ''}`,
 			parseJobs,
-			(page) => page.jobs
+			(page) => page.jobs,
+			(j) => j.id
 		);
 		jobs.set(host, known);
 	}
