@@ -3,10 +3,10 @@
 	import Act from '#lib/control/Act.svelte';
 	import { cancelAll, orders } from '#lib/control/orders.svelte.ts';
 	import { foremost, standing, story } from '#lib/derive/deployment.ts';
-	import { ago, clock, names, plural, short, time } from '#lib/derive/format.ts';
+	import { ago, clock, names, plural, time } from '#lib/derive/format.ts';
 	import { elapsed, eta, phase, spent, stateOf, TYPICAL } from '#lib/derive/job.ts';
 	import { behind, load, status } from '#lib/derive/machine.ts';
-	import { also, kind, origin, pin, title } from '#lib/derive/source.ts';
+	import { also, kind, origin, pin, runs, title } from '#lib/derive/source.ts';
 	import FleetDial, { type Sector } from '#lib/dial/FleetDial.svelte';
 	import Glyph from '#lib/dial/Glyph.svelte';
 	import { href } from '#lib/nav/routes.ts';
@@ -73,14 +73,15 @@
 			const m = machines.find((m) => m.card.host === peek);
 			if (!m) return null;
 			const { state: st } = m.card;
-			const runs = st?.deployed?.kind === 'git' ? `runs ${short(st.deployed.rev)}` : '';
 			const late = behind(st);
 			return {
 				word: true,
 				figure: peek,
 				line: m.s.line,
 				tint: m.s.state,
-				under: [runs, late ? `${late} behind` : ''].filter(Boolean).join(', ')
+				under: [st?.deployed && `runs ${runs(st.deployed)}`, late ? `${late} behind` : '']
+					.filter(Boolean)
+					.join(', ')
 			};
 		}
 		if (live && s) {
@@ -221,7 +222,7 @@
 					{@const st = fleet.machine(row.host)?.state}
 					{@const late = behind(st ?? null)}
 					<span class="runs">
-						{#if st?.deployed?.kind === 'git'}<code>{short(st.deployed.rev)}</code>{/if}
+						<span class:mono={st?.deployed?.kind === 'git'}>{runs(st?.deployed)}</span>
 						{#if late}<b>{late} behind</b>{/if}
 					</span>
 				{/snippet}

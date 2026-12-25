@@ -18,9 +18,19 @@ export function title(source: SourceView, commits: Commits): string {
 	}
 }
 
-/** the commit a source names, short, for the places that set it in mono */
-export const rev = (source: SourceView | null | undefined) =>
-	source?.kind === 'git' ? short(source.rev) : null;
+/** what a machine runs, in as little room as there is, or nothing while nobody knows */
+export function runs(source: SourceView | null | undefined): string {
+	switch (source?.kind) {
+		case 'git':
+			return short(source.rev);
+		case 'snapshot':
+			return 'a working tree';
+		case 'generation':
+			return `generation ${source.number}`;
+		default:
+			return '';
+	}
+}
 
 export function origin(o: OriginView): string {
 	switch (o.kind) {

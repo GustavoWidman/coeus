@@ -6,10 +6,10 @@
 	import Act from '#lib/control/Act.svelte';
 	import { again, deploy, orders, retry } from '#lib/control/orders.svelte.ts';
 	import { standing, verdict } from '#lib/derive/deployment.ts';
-	import { ago, names, short } from '#lib/derive/format.ts';
+	import { ago, names } from '#lib/derive/format.ts';
 	import { cause, phase, stateOf } from '#lib/derive/job.ts';
 	import { behind, reboots, status } from '#lib/derive/machine.ts';
-	import { changes, title } from '#lib/derive/source.ts';
+	import { changes, runs, title } from '#lib/derive/source.ts';
 	import Glyph from '#lib/dial/Glyph.svelte';
 	import { href } from '#lib/nav/routes.ts';
 	import { fleet } from '#lib/stream/fleet.svelte.ts';
@@ -58,9 +58,10 @@
 
 	const still = (s: MachineState | null) => {
 		if (!s) return '';
-		const runs = s.deployed?.kind === 'git' ? short(s.deployed.rev) : null;
 		const late = behind(s);
-		return [runs && `Still runs ${runs}`, late && `${late} behind`].filter(Boolean).join(', ');
+		return [s.deployed && `Still runs ${runs(s.deployed)}`, late && `${late} behind`]
+			.filter(Boolean)
+			.join(', ');
 	};
 	const at = (card: MachineCard, job: JobCard) =>
 		href({ screen: 'job', host: card.host, job: job.id });
