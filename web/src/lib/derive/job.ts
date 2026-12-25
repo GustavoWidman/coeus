@@ -54,7 +54,7 @@ const ENDED: Record<OutcomeView['kind'], State> = {
 	rolled_back: 'rolled back'
 };
 
-export function state(job: JobCard): State {
+export function stateOf(job: JobCard): State {
 	switch (job.state.kind) {
 		case 'queued':
 			return 'waiting';
@@ -63,6 +63,20 @@ export function state(job: JobCard): State {
 		case 'finished':
 			return ENDED[job.state.outcome.kind];
 	}
+}
+
+/** the phases a job goes through when nothing stops it */
+export function course(job: JobCard): PhaseView[] {
+	const made = job.source.kind !== 'generation';
+	const passes: Record<PhaseView, boolean> = {
+		preparing: true,
+		fetching: made,
+		evaluating: made,
+		building: made,
+		activating: job.action !== 'build',
+		verifying: job.action === 'switch' || job.action === 'test'
+	};
+	return PHASES.filter((p) => passes[p]);
 }
 
 /** the phase a job is in, or stopped in */
@@ -98,7 +112,7 @@ const median = (list: number[]) => {
 
 /** how long each phase took in the machine's last few jobs that went well */
 export function usual(jobs: readonly JobCard[]): Usual {
-	const good = jobs.filter((j) => state(j) === 'done' && j.phases.length > 1).slice(0, 5);
+	const good = jobs.filter((j) => stateOf(j) === 'done' && j.phases.length > 1).slice(0, 5);
 	const out = { ...TYPICAL };
 	for (const p of PHASES) {
 		const took = good.flatMap((j) => spent(j, 0).filter((s) => s.phase === p));
@@ -128,6 +142,8 @@ export interface Reading {
 	/** builds done of those nix expects, while it builds */
 	builds: { done: number; of: number } | null;
 	left: Ms;
+	/** it takes longer than it usually does, so `left` says little */
+	late: boolean;
 }
 
 export function read(
@@ -150,13 +166,15 @@ export function read(
 		within = share;
 		if (share > 0.08 && inside > 10_000) left = (inside * (1 - share)) / share;
 	}
-	for (const later of PHASES.slice(PHASES.indexOf(phase) + 1)) left += usually[later];
+	const ahead = course(job);
+	for (const later of ahead.slice(ahead.indexOf(phase) + 1)) left += usually[later];
 
 	const builds =
 		phase === 'building' && live && live.builds.expected
 			? { done: live.builds.done, of: live.builds.expected }
 			: null;
-	return { phase, within, builds, left };
+	const late = share === null && inside > expected * 1.5 && inside - expected > 20_000;
+	return { phase, within, builds, left, late };
 }
 
 /** what a running job does right now: `building 14 of 31` */
@@ -164,23 +182,30 @@ export const doing = (r: Reading) =>
 	r.builds ? `building ${r.builds.done} of ${r.builds.of}` : r.phase;
 
 /** the share of a whole job behind it, for the marks that show one number */
-export function overall(r: Reading, usually: Usual): number {
-	const at = PHASES.indexOf(r.phase);
-	const total = PHASES.reduce((sum, p) => sum + usually[p], 0);
-	const before = PHASES.slice(0, at).reduce((sum, p) => sum + usually[p], 0);
+export function overall(job: JobCard, r: Reading, usually: Usual): number {
+	const phases = course(job);
+	const total = phases.reduce((sum, p) => sum + usually[p], 0);
+	const before = phases.slice(0, phases.indexOf(r.phase)).reduce((sum, p) => sum + usually[p], 0);
 	return (before + r.within * usually[r.phase]) / total;
 }
 
 /** time left, as coarse as an estimate deserves */
-export function eta(left: Ms): string {
+export function eta({ left, late }: { left: Ms; late: boolean }): string {
+	if (late) return 'longer than usual';
 	if (left > 90_000) return `about ${Math.round(left / 60_000)} min left`;
 	if (left > 40_000) return 'about 1 min left';
-	return 'less than a minute left';
+	return 'under a minute left';
+}
+
+/** how far into a phase a job that stopped there got, by how long that phase usually takes */
+export function reached(job: JobCard, usually: Usual): number {
+	const last = spent(job, job.finished_at ?? 0).at(-1);
+	return last ? Math.min(0.92, last.ms / usually[last.phase]) : 0;
 }
 
 /** how a job went, in a line: `done in 5:11`, `failed while building` */
 export function went(job: JobCard, now: Ms): string {
-	const s = state(job);
+	const s = stateOf(job);
 	const { state: at } = job;
 	switch (s) {
 		case 'done':

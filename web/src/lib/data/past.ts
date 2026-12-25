@@ -11,8 +11,10 @@ import type { DeploymentPage, DeploymentView, JobCard, JobPage } from '#lib/wire
 import { api } from './get.ts';
 import { keeper, Pages } from './kept.svelte.ts';
 
-export const deployment = keeper((order: string) => api('deployments', order), parseDeployment, (d) =>
-	fleet.learn(d.commits)
+export const deployment = keeper(
+	(order: string) => api('deployments', order),
+	parseDeployment,
+	(d) => fleet.learn(d.commits)
 );
 
 export const generations = keeper(

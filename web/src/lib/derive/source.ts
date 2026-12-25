@@ -8,7 +8,9 @@ export type Commits = ReadonlyMap<string, CommitView>;
 export function title(source: SourceView, commits: Commits): string {
 	switch (source.kind) {
 		case 'git':
-			return commits.get(source.rev)?.subject ?? `${source.git_ref ?? 'commit'} ${short(source.rev)}`;
+			return (
+				commits.get(source.rev)?.subject ?? `${source.git_ref ?? 'commit'} ${short(source.rev)}`
+			);
 		case 'snapshot':
 			return `${source.label.split(/[:/]/).at(-1)} (working tree)`;
 		case 'generation':
@@ -23,11 +25,11 @@ export const rev = (source: SourceView | null | undefined) =>
 export function origin(o: OriginView): string {
 	switch (o.kind) {
 		case 'github':
-			return `github ${o.workflow} ${o.run_id}`;
+			return `${o.workflow} on github`;
 		case 'user':
 			return `${o.user} on ${o.host}`;
 		case 'follow':
-			return 'caught up by itself';
+			return 'the machine itself';
 	}
 }
 
@@ -48,3 +50,13 @@ export function kind(action: ActionView, source: SourceView): string {
 			return 'preview';
 	}
 }
+
+/** the ref and commit a source names, for the line under a title */
+export function pin(source: SourceView): string {
+	if (source.kind !== 'git') return '';
+	return source.git_ref ? `${source.git_ref} ${short(source.rev)}` : short(source.rev);
+}
+
+/** the ref and commit, where the title does not say them already */
+export const also = (source: SourceView, commits: Commits): string =>
+	source.kind === 'git' && commits.has(source.rev) ? pin(source) : '';
