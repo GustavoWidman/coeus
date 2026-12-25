@@ -59,6 +59,8 @@ export class Job {
 			for (;;) {
 				try {
 					const [live] = await Promise.all([lines(), report()]);
+					// it may have ended after it told how it was and before it sent its last lines
+					if (!live && this.report?.job.state.kind === 'running') await report();
 					this.problem = null;
 					if (left.signal.aborted) return;
 					if (live) unfollow = this.follow(base);

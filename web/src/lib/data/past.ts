@@ -36,7 +36,7 @@ export const report = keeper(
 
 const PAGE = 30;
 
-/** deployments older than those the stream carries */
+/** every deployment, and with it those older than the stream carries */
 export const older = new Pages<DeploymentView, DeploymentPage>(
 	(last) => `/api/deployments?limit=${PAGE}${last ? `&before=${last.ordered_at}` : ''}`,
 	parseDeployments,
@@ -48,7 +48,7 @@ export const older = new Pages<DeploymentView, DeploymentPage>(
 
 const jobs = new Map<string, Pages<JobCard, JobPage>>();
 
-/** a machine's finished jobs older than those its card carries */
+/** a machine's finished jobs, and with them those older than its card carries */
 export function olderJobs(host: string) {
 	let known = jobs.get(host);
 	if (!known) {

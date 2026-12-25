@@ -5,6 +5,7 @@
 import { device } from '#lib/auth/device.ts';
 import { heard, told } from '#lib/stream/client.ts';
 import { ParseError } from '#lib/wire/parse.ts';
+import { refusal, why } from './get.ts';
 
 export interface Following<E> {
 	/** where to ask, from wherever the events have got to */
@@ -60,10 +61,10 @@ export function follow<E>(on: Following<E>): () => void {
 					failures = 0;
 					on.problem(null);
 					if (await read(res.body, abort)) return;
-				} else on.problem((await res.text()).split('\n')[0] || `${res.status}`);
+				} else on.problem(why(refusal(res, await res.text())));
 			} catch (e) {
 				if (stopped.signal.aborted) return;
-				if (!document.hidden && failures) on.problem(e instanceof Error ? e.message : String(e));
+				if (!document.hidden && failures) on.problem(why(e));
 			}
 			if (stopped.signal.aborted || document.hidden) continue;
 			const delay = DELAYS[Math.min(failures++, DELAYS.length - 1)];

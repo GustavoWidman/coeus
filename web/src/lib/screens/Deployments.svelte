@@ -37,7 +37,7 @@
 	});
 	const fits = (d: DeploymentView) =>
 		(kind === 'all' || (kind === 'deploys') === changes(d.action)) &&
-		(result === 'any' || standing(d, () => ({}), now.ms).state === result);
+		(result === 'any' || standing(d, fleet.look, now.ms).state === result);
 
 	const days = $derived.by(() => {
 		const out: { name: string; list: DeploymentView[] }[] = [];
@@ -49,11 +49,9 @@
 		return out;
 	});
 
-	const more = () => older.next(fleet.deployments.at(-1));
-
 	/** asks for the page after the last as its end comes near */
 	const near = (el: HTMLElement) => {
-		const seen = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && more(), {
+		const seen = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && older.next(), {
 			rootMargin: '600px'
 		});
 		seen.observe(el);
@@ -89,13 +87,15 @@
 	{#if older.problem}
 		<p class="end">
 			The older ones did not come: {older.problem}.
-			<button class="in" onclick={more}>try again</button>
+			<button class="in" onclick={() => older.next()}>try again</button>
 		</p>
 	{:else if older.loading}
 		<p class="end slow">reading older deployments</p>
 	{:else if !days.length}
 		<p class="end">
-			No {kind === 'all' ? 'deployments' : kind}{result === 'any' ? '' : ` that ended ${result}`}.
+			No {result === 'any' ? '' : result === 'done' ? 'successful ' : `${result} `}{kind === 'all'
+				? 'deployments'
+				: kind}.
 		</p>
 	{/if}
 </Screen>
