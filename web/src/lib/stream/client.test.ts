@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'vitest';
-import { answer, split } from './client.ts';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { SILENCE, answer, split, told } from './client.ts';
 
 describe('split', () => {
 	test('reads each message with its id and data', () => {
@@ -45,5 +45,41 @@ describe('answer', () => {
 	test('takes any other failure for this request alone', () => {
 		expect(answer(503, h())).toBe('failed');
 		expect(answer(502, h())).toBe('failed');
+	});
+});
+
+describe('told', () => {
+	beforeEach(() => void vi.useFakeTimers());
+	afterEach(() => void vi.useRealTimers());
+
+	/** a stream that breaks off when it is aborted, as a response's body does */
+	function stream() {
+		const abort = new AbortController();
+		let out: ReadableStreamDefaultController<Uint8Array>;
+		const body = new ReadableStream<Uint8Array>({ start: (c) => void (out = c) });
+		abort.signal.addEventListener('abort', () => out.error(abort.signal.reason));
+		const say = (text: string) => out.enqueue(new TextEncoder().encode(text));
+		return { say, abort, messages: told(body, abort) };
+	}
+
+	test('hands on what comes, and the heartbeat keeps it open', async () => {
+		const { say, abort, messages } = stream();
+		for (let beat = 0; beat < 4; beat++) {
+			const next = messages.next();
+			await vi.advanceTimersByTimeAsync(15_000);
+			say(beat < 3 ? ':\n\n' : 'data: 1\n\n');
+			expect((await next).value).toEqual(beat < 3 ? [] : [{ id: null, data: '1' }]);
+		}
+		expect(abort.signal.aborted).toBe(false);
+	});
+
+	test('takes a connection that says nothing for gone', async () => {
+		const { say, abort, messages } = stream();
+		say(':\n\n');
+		await messages.next();
+		const next = expect(messages.next()).rejects.toThrow();
+		await vi.advanceTimersByTimeAsync(SILENCE);
+		expect(abort.signal.aborted).toBe(true);
+		await next;
 	});
 });

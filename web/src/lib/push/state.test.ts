@@ -71,6 +71,13 @@ describe('control', () => {
 		});
 	});
 
+	test('a browser that does not answer is told of only where it could matter', () => {
+		const silent = { ...QUIET, silent: true };
+		expect(control(server(), phone, null, silent).kind).toBe('silent');
+		expect(control({ kind: 'none' }, phone, null, silent).kind).toBe('absent');
+		expect(control(server(), { ...phone, permission: 'denied' }, null, silent).kind).toBe('denied');
+	});
+
 	test('on once the list holds the subscription, until then the entry to add', () => {
 		expect(control(server(), phone, mine(), QUIET).kind).toBe('on');
 		expect(control(server([]), phone, mine(), QUIET)).toEqual({
@@ -101,7 +108,7 @@ describe('control', () => {
 			kind: 'unknown',
 			why: 'the server answered 503'
 		});
-		expect(control(failed, phone, null, QUIET).kind).toBe('off');
+		expect(control(failed, phone, null, QUIET).kind).toBe('unasked');
 	});
 });
 

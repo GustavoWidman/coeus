@@ -32,6 +32,8 @@
 	const word = noun();
 	/** how long the app's worker gets to install before notifications are out of reach */
 	const INSTALLS = 10_000;
+	/** and the browser to look up its subscription, which it may never do */
+	const ANSWERS = 5_000;
 	const sleep = (ms: number) => new Promise<null>((done) => setTimeout(done, ms, null));
 	const supported = 'PushManager' in window && 'serviceWorker' in navigator;
 	const permission = () => ('Notification' in window ? Notification.permission : 'default');
@@ -67,7 +69,8 @@
 		try {
 			const res = await fetch(path, {
 				headers: await device.headers('GET', path),
-				cache: 'no-store'
+				cache: 'no-store',
+				signal: AbortSignal.timeout(INSTALLS)
 			});
 			if (res.status === 404) return void (server = { kind: 'none' });
 			if (!res.ok)
@@ -90,13 +93,18 @@
 		if (!supported) return;
 		registration = await Promise.race([navigator.serviceWorker.ready, sleep(INSTALLS)]);
 		if (!registration) return void (read = true);
-		const [sub, was] = await Promise.all([
-			registration.pushManager.getSubscription(),
-			changed.read()
-		]);
-		await look(sub);
-		local = { ...local, changed: was };
+		await held(registration);
+		local = { ...local, changed: await changed.read().catch(() => false) };
 		read = true;
+	}
+
+	/** looks up the subscription, of which there is none without the permission */
+	async function held({ pushManager }: ServiceWorkerRegistration) {
+		if (permission() !== 'granted') return look(null);
+		const asked = pushManager.getSubscription().catch(() => undefined);
+		const sub = await Promise.race([asked, sleep(ANSWERS).then(() => undefined)]);
+		local = { ...local, silent: sub === undefined };
+		if (sub !== undefined) await look(sub);
 	}
 
 	const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -178,7 +186,7 @@
 		if (document.hidden) return;
 		browser = { ...browser, permission: permission() };
 		if (server.kind !== 'loading') ask();
-		if (registration) registration.pushManager.getSubscription().then(look);
+		if (registration) held(registration);
 	};
 	document.addEventListener('visibilitychange', shown);
 	onDestroy(() => {
@@ -219,6 +227,10 @@
 				];
 			case 'unready':
 				return ['not ready yet', 'coeus is still installing itself. Open it again in a minute.'];
+			case 'silent':
+				return ['no answer', `This ${word} does not say. Close coeus and open it again.`];
+			case 'unasked':
+				return ['out of reach', `The server did not say how to turn them on: ${c.why}.`];
 			case 'uncommitted':
 				return ['one step left', 'Add this to the subscription list and deploy it.'];
 			case 'stale':
