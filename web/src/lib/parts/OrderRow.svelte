@@ -29,14 +29,14 @@
 		<b>{title(d.source, fleet.commits)}</b>
 		<span class="sub">
 			{#if !long && what !== 'deploy'}{what},{/if}
-			<span class:bad class:run={s.live}>{result(d, s)}</span>
+			<span class:bad class:run={s.state === 'running'}>{result(d, s)}</span>
 			{#if !s.live && !long && s.elapsed}<span>in {clock(s.elapsed)}</span>{/if}
 			{#if why && long}<span class="why">{why}</span>{/if}
 		</span>
 	</span>
 	{#if long}
-		<span class="desk sub"><span class="mono">{also(d.source, fleet.commits)}</span></span>
-		<span class="desk sub cut">{what} by {by(d.origin)}</span>
+		<span class="desk sub line"><span class="mono">{also(d.source, fleet.commits)}</span></span>
+		<span class="desk sub by">{what} by {by(d.origin)}</span>
 		<span class="desk sub end">{plural(s.ordered.length, 'machine')}</span>
 		<span class="desk sub end">{s.elapsed ? clock(s.elapsed) : ''}</span>
 	{/if}
@@ -85,21 +85,23 @@
 		margin-left: -0.25em;
 	}
 
-	.cut {
+	.line,
+	.by {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
 	@media (min-width: 821px) {
-		b {
+		b,
+		.long .main .sub {
 			overflow: hidden;
 			text-overflow: ellipsis;
 			white-space: nowrap;
 		}
 
 		.long {
-			grid-template-columns: 18px minmax(0, 1fr) 128px 170px 84px 52px 48px;
+			grid-template-columns: 18px minmax(0, 1fr) 176px 150px 84px 52px 48px;
 			align-items: center;
 		}
 
@@ -110,10 +112,10 @@
 
 	@media (max-width: 1100px) and (min-width: 821px) {
 		.long {
-			grid-template-columns: 18px minmax(0, 1fr) 128px 84px 52px 48px;
+			grid-template-columns: 18px minmax(0, 1fr) 176px 84px 52px 48px;
 		}
 
-		.cut {
+		.by {
 			display: none;
 		}
 	}

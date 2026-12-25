@@ -7,7 +7,7 @@ import type {
 	PhaseView,
 	TallyView
 } from '#lib/wire/types.ts';
-import { clock } from './format.ts';
+import { clock, plain } from './format.ts';
 
 export const PHASES: readonly PhaseView[] = [
 	'preparing',
@@ -92,7 +92,7 @@ export function phase(job: JobCard): PhaseView | null {
 /** why a job failed or was rolled back, in one line */
 export function cause(job: JobCard): string | null {
 	const outcome = job.state.kind === 'finished' ? job.state.outcome : null;
-	return outcome && 'message' in outcome ? outcome.message : null;
+	return outcome && 'message' in outcome ? plain(outcome.message) : null;
 }
 
 export const elapsed = (job: JobCard, now: Ms): Ms =>

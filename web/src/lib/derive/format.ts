@@ -66,6 +66,12 @@ export function delta(bytes: number): string {
 	return (bytes > 0 ? '+' : '−') + text;
 }
 
+/** a sentence of nix's without the hashes and folders of the store paths in it */
+export const plain = (text: string) =>
+	text.replace(/'?\/nix\/store\/[0-9a-z]{32}-([^\s':,]+)'?/g, (_, path: string) =>
+		path.slice(path.lastIndexOf('/') + 1).replace(/\.drv$/, '')
+	);
+
 /** an amount of data moved: `402 MiB`, `1.2 GiB` */
 export function amount(bytes: number): string {
 	const mib = bytes / MiB;
