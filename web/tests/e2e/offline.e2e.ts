@@ -1,34 +1,30 @@
 import type { Page } from '@playwright/test';
 import { Fixture, expect, test } from './fleet.ts';
 
-const row = (page: Page) => page.locator('[data-key="r-lab"]').first();
-const tag = (page: Page) => page.locator('.live').first();
+const dial = (page: Page) => page.getByRole('group', { name: 'the fleet' });
+/** the notice comes five seconds after the last answer */
+const stale = (page: Page) => page.locator('.stale');
+const SOON = { timeout: 15_000 };
 
 /** the fleet as the stream sent it, then kept on the device */
 async function seen(page: Page) {
-	await expect(row(page)).toBeVisible();
+	await expect(dial(page)).toBeVisible();
 	await page.waitForTimeout(1000);
 }
 
-test('a 530 shows the kept fleet under the banner, and the stream takes over when a host is back', async ({
-	open
-}) => {
+test('with no machine to answer, the fleet stands as last seen and says so', async ({ open }) => {
 	const page = await open('/', 10);
 	await seen(page);
 	await page.route('**/api/**', (r) => r.fulfill({ status: 530, body: '' }));
 	await page.reload();
-	const banner = page.locator('.banner');
-	await expect(banner).toContainText('Showing cached data');
-	await expect(banner).toContainText('(530)');
-	await expect(tag(page)).toContainText('cached');
-	await expect(row(page).locator('.dot')).toHaveAttribute('data-s', 'stale');
+	await expect(dial(page)).toBeVisible();
+	await expect(stale(page)).toContainText('No machine answers', SOON);
+	await expect(stale(page)).toContainText('As of 15:00', SOON);
 	await page.unroute('**/api/**');
-	await expect(banner).toHaveCount(0, { timeout: 20_000 });
-	await expect(tag(page)).toContainText('live');
-	await expect(row(page).locator('.dot')).not.toHaveAttribute('data-s', 'stale');
+	await expect(stale(page)).toHaveCount(0, { timeout: 20_000 });
 });
 
-test("the offline Worker's 503 reads as every host down too", async ({ open }) => {
+test("the offline Worker's 503 reads as no machine answering too", async ({ open }) => {
 	const page = await open('/', 10);
 	await seen(page);
 	await page.route('**/api/**', (r) =>
@@ -39,21 +35,31 @@ test("the offline Worker's 503 reads as every host down too", async ({ open }) =
 		})
 	);
 	await page.reload();
-	await expect(page.locator('.banner')).toContainText('(503)');
-	await expect(tag(page)).toContainText('cached');
+	await expect(stale(page)).toContainText('No machine answers', SOON);
 });
 
-test('a 503 the Worker did not mark is one failed request, not every host down', async ({
+test('a 503 the Worker did not mark is one failed request, not every machine gone', async ({
 	open
 }) => {
 	const page = await open('/', 10);
 	await seen(page);
 	await page.route('**/api/**', (r) => r.fulfill({ status: 503, body: '' }));
 	await page.reload();
-	await expect(row(page)).toBeVisible();
-	await page.waitForTimeout(1000);
-	await expect(page.locator('.banner')).toHaveCount(0);
-	await expect(tag(page)).toContainText('connecting');
+	await expect(dial(page)).toBeVisible();
+	await expect(stale(page)).toContainText('Reconnecting', SOON);
+	await expect(stale(page)).not.toContainText('No machine answers');
+});
+
+test('a stream that breaks and is back at once says nothing', async ({ open }) => {
+	const page = await open('/', 10);
+	await seen(page);
+	await page.route('**/api/stream', (r) => r.abort());
+	await page.reload();
+	await page.waitForTimeout(2000);
+	await expect(stale(page)).toHaveCount(0);
+	await page.unroute('**/api/stream');
+	await page.waitForTimeout(6000);
+	await expect(stale(page)).toHaveCount(0);
 });
 
 test.describe('the service worker', () => {
@@ -74,9 +80,8 @@ test.describe('the service worker', () => {
 		const fixture = await installed(page);
 		fixture.stop();
 		await page.reload();
-		await expect(page.locator('h1').first()).toHaveText('Fleet');
-		await expect(row(page)).toBeVisible();
-		await expect(tag(page)).toContainText('connecting');
+		await expect(dial(page)).toBeVisible();
+		await expect(stale(page)).toContainText('Reconnecting', SOON);
 	});
 
 	test('a navigation answered 530 with no shell to serve gets the offline page', async ({
@@ -91,7 +96,7 @@ test.describe('the service worker', () => {
 			const res = await page.reload();
 			expect(res?.status()).toBe(503);
 			expect(await res?.headerValue('coeus-offline')).toBe('1');
-			await expect(page.locator('h1')).toHaveText('No coeus host answered');
+			await expect(page.locator('h1')).toHaveText('No machine answers');
 		} finally {
 			fixture.stop();
 		}
@@ -104,7 +109,7 @@ test.describe('the service worker', () => {
 		});
 		fixture.stop();
 		await page.reload();
-		await expect(page.locator('h1')).toHaveText('No coeus host answered');
+		await expect(page.locator('h1')).toHaveText('No machine answers');
 		await expect(page.locator('.hosts')).toBeHidden();
 	});
 });

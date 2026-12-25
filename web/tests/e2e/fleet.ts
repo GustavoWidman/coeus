@@ -112,9 +112,3 @@ export const test = base.extend<Fixtures, Workers>({
 });
 
 export { expect } from '@playwright/test';
-
-/** the page as a Home Screen app on an iPhone reports itself */
-export const standalone = (page: Page) =>
-	page.addInitScript(() =>
-		Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true })
-	);
