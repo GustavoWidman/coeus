@@ -11,6 +11,7 @@ mod order;
 mod progress;
 mod source;
 mod time;
+mod vitals;
 
 #[cfg(test)]
 mod test;
@@ -26,3 +27,4 @@ pub use order::*;
 pub use progress::*;
 pub use source::*;
 pub use time::*;
+pub use vitals::*;

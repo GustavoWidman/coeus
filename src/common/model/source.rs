@@ -73,6 +73,15 @@ pub struct Pinned {
     pub committed_at: super::Timestamp,
 }
 
+/// a commit of the fleet's flake repository
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Commit {
+    pub rev: CommitSha,
+    pub subject: String,
+    pub author: String,
+    pub committed_at: super::Timestamp,
+}
+
 impl From<Pinned> for Source {
     fn from(pinned: Pinned) -> Self {
         Self::Git {
