@@ -2,16 +2,18 @@
  * What screens asked the server for, kept for as long as the app is open. A screen opened again
  * shows what it showed last at once and asks behind it, so going back never waits.
  */
-import { get, why } from './get.ts';
+import { get, Unanswered, why } from './get.ts';
 
 /** how many answers of each kind stay */
 const MOST = 60;
 
 export class Kept<T> {
 	value = $state.raw<T | null>(null);
-	/** why the last question went unanswered */
-	problem = $state<string | null>(null);
+	/** why the last question went unanswered; another failure is another object */
+	problem = $state.raw<{ text: string; gone: boolean } | null>(null);
 	private asking: Promise<void> | null = null;
+	/** what was asked for may have changed since the question under way went out */
+	private again = false;
 	private at = -Infinity;
 
 	constructor(
@@ -22,20 +24,28 @@ export class Kept<T> {
 
 	/** asks, unless an answer is on its way or no older than `fresh` ms */
 	load(fresh = 0): Promise<void> {
-		if (this.asking) return this.asking;
+		if (this.asking) {
+			this.again ||= !fresh;
+			return this.asking;
+		}
 		if (this.value !== null && performance.now() - this.at < fresh) return Promise.resolve();
 		return (this.asking = this.ask().finally(() => (this.asking = null)));
 	}
 
 	private async ask() {
 		try {
-			const value = await get(this.path, this.parse);
+			let value: T;
+			do {
+				this.again = false;
+				value = await get(this.path, this.parse);
+			} while (this.again);
 			this.learn?.(value);
 			this.at = performance.now();
 			this.value = value;
 			this.problem = null;
 		} catch (error) {
-			this.problem = why(error);
+			const gone = error instanceof Unanswered && error.status === 404;
+			this.problem = { text: why(error), gone };
 		}
 	}
 }
@@ -57,7 +67,10 @@ export function keeper<A extends unknown[], T>(
 	};
 }
 
-/** a list read from its newest end a page at a time */
+/**
+ * A list read a page at a time from its newest end, which is what the stream carries too: what
+ * the stream lets go of later is still in the list.
+ */
 export class Pages<T, P extends { more: boolean }> {
 	items = $state.raw<T[]>([]);
 	more = $state(true);
@@ -70,12 +83,11 @@ export class Pages<T, P extends { more: boolean }> {
 		private take: (page: P) => T[]
 	) {}
 
-	/** the page after the last item, or after `last` when nothing was read yet */
-	async next(last?: T) {
+	async next() {
 		if (this.loading || !this.more) return;
 		this.loading = true;
 		try {
-			const page = await get(this.path(this.items.at(-1) ?? last), this.parse);
+			const page = await get(this.path(this.items.at(-1)), this.parse);
 			this.items = [...this.items, ...this.take(page)];
 			this.more = page.more;
 			this.problem = null;

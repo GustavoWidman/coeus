@@ -1,12 +1,13 @@
 <!-- One deployment: what each machine did with it and when, why any failed, what it brought. -->
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import Act from '#lib/control/Act.svelte';
 	import { cancelAll, orders } from '#lib/control/orders.svelte.ts';
 	import { deployment, report } from '#lib/data/past.ts';
 	import { follows, standing, story, verdict, worked } from '#lib/derive/deployment.ts';
 	import { ago, clock, plural, short, time } from '#lib/derive/format.ts';
 	import { elapsed, eta, read, stateOf, usual } from '#lib/derive/job.ts';
-	import { past } from '#lib/derive/machine.ts';
+	import { past, unheard } from '#lib/derive/machine.ts';
 	import { also, kind, origin, title } from '#lib/derive/source.ts';
 	import Glyph from '#lib/dial/Glyph.svelte';
 	import MiniDial from '#lib/dial/MiniDial.svelte';
@@ -20,10 +21,12 @@
 	import { segments } from '#lib/track/axis.ts';
 	import Lanes from '#lib/track/Lanes.svelte';
 	import { width } from '#lib/ui/width.svelte.ts';
-	import type { DeploymentRow, Hostname } from '#lib/wire/types.ts';
+	import type { DeploymentRow } from '#lib/wire/types.ts';
 
 	/** how many failures are told in full; a fleet that fails as one has one reason */
 	const READ = 4;
+	/** what did not come is asked for again after this long */
+	const AGAIN = 5000;
 
 	const { order } = nav.route as Extract<Route, { screen: 'deployment' }>;
 	const kept = deployment(order);
@@ -31,11 +34,7 @@
 		fleet.deployments.find((x) => x.order === order) ?? kept.value?.deployment ?? null
 	);
 
-	const find = (host: string) => ({
-		card: fleet.machine(host),
-		progress: fleet.progress[host as Hostname]
-	});
-	const s = $derived(d && standing(d, find, now.ms));
+	const s = $derived(d && standing(d, fleet.look, now.ms));
 	const told = $derived(d && s && story(d, s, now.ms));
 	const what = $derived(d && kind(d.action, d.source));
 
@@ -45,13 +44,23 @@
 		void ended;
 		void kept.load();
 	});
+	$effect(() => {
+		if (!kept.problem || kept.problem.gone) return;
+		const timer = setTimeout(() => void kept.load(), AGAIN);
+		return () => clearTimeout(timer);
+	});
 
 	const broken = $derived(
 		(s?.failed ?? []).flatMap((row, i) =>
 			row.job ? [{ row, job: row.job, log: i < READ ? report(row.host, row.job.id) : null }] : []
 		)
 	);
-	$effect(() => broken.forEach(({ log }) => void log?.load(Infinity)));
+	const which = $derived(broken.map(({ row, job }) => `${row.host}/${job.id}`).join(' '));
+	$effect(() => {
+		void which;
+		untrack(() => broken.forEach(({ log }) => void log?.load(Infinity)));
+	});
+	const same = $derived(kept.value && !d?.rows.some((r) => r.job?.diff?.changes));
 	const commits = $derived(
 		(d?.commits ?? []).map((rev) => ({ rev, commit: fleet.commits.get(rev) }))
 	);
@@ -71,11 +80,14 @@
 		const { job } = row;
 		const card = fleet.machine(row.host);
 		const usually = usual(card?.state ? past(card.state) : []);
-		const reading = job && read(job, fleet.progress[row.host], usually, now.ms);
-		const is = verdict(row);
+		const since = unheard(card, job);
+		const at = since ?? now.ms;
+		const reading = job && !since ? read(job, fleet.progress[row.host], usually, at) : null;
+		const is = since ? 'unreachable' : verdict(row);
 		return {
-			segments: job ? segments(job, reading, usually, now.ms) : [],
-			text: worked(job) ? clock(elapsed(job, now.ms)) : '',
+			segments: job ? segments(job, reading, usually, at) : [],
+			text: worked(job) ? clock(elapsed(job, at)) : '',
+			is,
 			line: reading ? reading.phase : is === 'waiting' && follows(row) ? 'later' : is
 		};
 	}
@@ -88,7 +100,8 @@
 <Screen title={d ? title(d.source, fleet.commits) : 'deployment'}>
 	{#if !d || !s || !told}
 		<h1>deployment</h1>
-		{#if kept.problem}<p class="sub empty">No machine remembers this one.</p>
+		{#if kept.problem?.gone}<p class="sub empty">No machine remembers this one.</p>
+		{:else if kept.problem}<p class="sub empty">It could not be read: {kept.problem.text}.</p>
 		{:else}<p class="sub empty slow">reading the deployment</p>{/if}
 	{:else}
 		<header>
@@ -130,10 +143,10 @@
 										<MiniDial segments={c.segments} text={c.text} />
 										<b>{row.host}</b>
 										<span class="sub">
-											{#if ['failed', 'rolled back'].includes(verdict(row))}<Glyph
-													state={verdict(row)}
+											{#if ['failed', 'rolled back', 'unreachable'].includes(c.is)}<Glyph
+													state={c.is}
 													size={15}
-												/>{/if}<span class:run={verdict(row) === 'running'}>{c.line}</span>
+												/>{/if}<span class:run={c.is === 'running'}>{c.line}</span>
 										</span>
 									</a>
 								</li>
@@ -197,7 +210,7 @@
 
 		{#if kept.value?.changes.length}
 			<Packages changes={kept.value.changes} first={width.phone ? 6 : 12} />
-		{:else if !s.live && kept.value && what !== 'rollback' && s.state === 'done'}
+		{:else if same && s.state === 'done' && what !== 'rollback'}
 			<section class="block">
 				<h2>packages</h2>
 				<p class="sub">Every machine ran the same packages before.</p>

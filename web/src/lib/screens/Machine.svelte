@@ -44,10 +44,11 @@
 		void st?.generation;
 		if (awake) void kept.load();
 	});
-	let every = $state(false);
 	const FEW = 5;
+	const MORE = 25;
+	let many = $state(FEW);
 	const all = $derived(kept.value?.generations ?? []);
-	const shown = $derived(every ? all : all.slice(0, FEW));
+	const shown = $derived(all.slice(0, many));
 
 	const reason = $derived.by(() => {
 		if (card?.link.kind !== 'unreachable' || card.link.reason.kind === 'offline') return '';
@@ -230,11 +231,11 @@
 					{/each}
 				</ul>
 				{#if older.more && awake}
-					<button class="in more" disabled={older.loading} onclick={() => older.next(jobs.at(-1))}>
+					<button class="in more" disabled={older.loading} onclick={() => older.next()}>
 						{older.loading ? 'reading older jobs' : 'older jobs'}
 					</button>
 				{/if}
-				{#if older.problem}<p class="sub">{older.problem}</p>{/if}
+				{#if older.problem}<p class="sub">The older ones did not come: {older.problem}.</p>{/if}
 			</section>
 		{/if}
 
@@ -268,16 +269,14 @@
 						</li>
 					{/each}
 				</ul>
-				{#if !every && all.length > FEW}
-					<button class="in more" onclick={() => (every = true)}>
-						all {all.length} generations
-					</button>
+				{#if all.length > many}
+					<button class="in more" onclick={() => (many += MORE)}>older generations</button>
 				{/if}
 			</section>
 		{:else if kept.problem && awake}
 			<section class="block">
 				<h2>generations</h2>
-				<p class="sub">They could not be read: {kept.problem}.</p>
+				<p class="sub">They could not be read: {kept.problem.text}.</p>
 			</section>
 		{/if}
 
