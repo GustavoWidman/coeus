@@ -4,7 +4,6 @@
  * between here and there can change or repeat one.
  */
 import { b64url, device } from '#lib/auth/device.ts';
-import { ping } from '#lib/auth/signin.ts';
 import { short } from '#lib/derive/format.ts';
 import { parseReply } from '#lib/wire/parse-more.ts';
 import type {
@@ -50,6 +49,7 @@ const OFF = 'Orders go over the tailnet. Turn on Tailscale and try again.';
 async function door(): Promise<string> {
 	if (!hello) await ask();
 	if (hello?.signin.length === 0) return '';
+	const { ping } = await import('#lib/auth/signin.ts');
 	const via = await ping(hello?.signin ?? []);
 	if (!via) throw new Error(OFF);
 	return via;
