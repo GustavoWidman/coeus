@@ -19,9 +19,16 @@ use log::warn;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch};
-use tower_http::services::{ServeDir, ServeFile};
+use tower_http::{
+    compression::{
+        CompressionLayer,
+        predicate::{NotForContentType, Predicate, SizeAbove},
+    },
+    services::{ServeDir, ServeFile},
+};
 
 use super::{
+    encoding,
     fleet::{Aggregator, FleetState, Input},
     jobs::{Jobs, Loss, Reading},
     logs,
@@ -110,7 +117,8 @@ impl Site {
             .route("/machines/{host}/jobs/{id}/log", get(log))
             .route("/machines/{host}/jobs/{id}/log/live", get(live_log))
             .route("/machines/{host}/jobs/{id}/diff", get(diff))
-            .fallback(|_: Signed| async { StatusCode::NOT_FOUND });
+            .fallback(|_: Signed| async { StatusCode::NOT_FOUND })
+            .layer(compression());
         let mut router = Router::new().nest("/api", api);
         if let Some(web_dir) = &settings.web_dir {
             router = router.merge(web(web_dir));
@@ -205,7 +213,7 @@ async fn fleet_stream(signed: Signed, State(app): State<Shared>, headers: Header
     };
     let body = stream::fleet(app.fleet.clone(), resume, masthead);
     let body = stream::expiring(body, signed.expires, &FleetEvent::Expired);
-    events(body)
+    events(body, &headers)
 }
 
 async fn push(_: Signed, State(app): State<Shared>) -> Response {
@@ -269,7 +277,7 @@ async fn live_log(
         Ok(reading) => {
             let body = logs::follow(reading, from);
             let body = stream::expiring(body, signed.expires, &LogEvent::Expired);
-            events(body)
+            events(body, &headers)
         }
         Err(refusal) => refusal.into_response(),
     }
@@ -323,15 +331,34 @@ fn last_event_id(headers: &HeaderMap) -> Option<&str> {
     headers.get("last-event-id")?.to_str().ok()
 }
 
-fn events(body: axum::body::Body) -> Response {
-    (
-        [
-            (header::CONTENT_TYPE, "text/event-stream"),
-            (header::CACHE_CONTROL, "no-cache, no-transform"),
-        ],
-        body,
-    )
-        .into_response()
+/// an event stream, gzipped for a browser that takes it
+fn events(body: axum::body::Body, asked: &HeaderMap) -> Response {
+    let gzip = encoding::accepts_gzip(asked);
+    let body = match gzip {
+        true => encoding::gzip(body),
+        false => body,
+    };
+    let mut response = body.into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/event-stream"),
+    );
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-cache, no-transform"),
+    );
+    headers.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
+    if gzip {
+        headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+    }
+    response
+}
+
+/// answers that are worth it leave compressed. event streams compress
+/// themselves: here they would wait in the encoder
+fn compression() -> CompressionLayer<impl Predicate> {
+    CompressionLayer::new().compress_when(SizeAbove::new(1024).and(NotForContentType::SSE))
 }
 
 /// what every response carries
