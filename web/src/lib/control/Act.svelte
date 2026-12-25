@@ -39,6 +39,8 @@
 	const TAP = 350;
 	/** a finger that moves this far, in px, scrolls or has changed its mind */
 	const SLIP = 8;
+	/** how long a press that cannot be held waits for the second one */
+	const TWICE = 5000;
 	// a finger has no pointer to rest on the button and find out
 	const touch = matchMedia('(pointer: coarse)').matches;
 
@@ -47,6 +49,10 @@
 	let hint = $state(false);
 	let pressed = 0;
 	let from = { x: 0, y: 0 };
+	/** the last press came from a pointer without a size, which no finger or mouse is */
+	let bare = false;
+	/** when it was pressed the first of two times */
+	let asked = -Infinity;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let hinting: ReturnType<typeof setTimeout> | undefined;
 
@@ -91,6 +97,7 @@
 		if (!hold || e.button !== 0) return;
 		(e.currentTarget as Element).setPointerCapture(e.pointerId);
 		from = { x: e.clientX, y: e.clientY };
+		bare = !e.width && !e.height;
 		press();
 	}
 
@@ -109,15 +116,19 @@
 
 	function click(e: MouseEvent) {
 		if (!hold) return send();
-		// a screen reader or a switch presses without a pointer or a key: it confirms by pressing twice
-		if (e.detail !== 0 || keyed) return void (keyed = false);
-		if (hint) {
-			hint = false;
-			return send();
-		}
-		hint = true;
+		// a screen reader or a switch cannot hold, so it confirms by pressing twice. it clicks
+		// without a press before, or with one from a pointer that has no size
+		const held = !bare && e.detail !== 0;
+		bare = false;
+		if (held || keyed) return void (keyed = false);
+		if (disabled || is !== 'idle') return;
+		const at = performance.now();
+		const again = at - asked < TWICE;
+		asked = again ? -Infinity : at;
+		hint = !again;
 		clearTimeout(hinting);
-		hinting = setTimeout(() => (hint = false), 5000);
+		if (again) send();
+		else hinting = setTimeout(() => (hint = false), TWICE);
 	}
 
 	$effect(() => () => {
