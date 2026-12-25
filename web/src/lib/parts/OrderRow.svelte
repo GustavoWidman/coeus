@@ -3,7 +3,7 @@
 	import { result, standing } from '#lib/derive/deployment.ts';
 	import { ago, clock, plural, time } from '#lib/derive/format.ts';
 	import { cause } from '#lib/derive/job.ts';
-	import { kind, origin, pin, title } from '#lib/derive/source.ts';
+	import { also, by, kind, title } from '#lib/derive/source.ts';
 	import Glyph from '#lib/dial/Glyph.svelte';
 	import { href } from '#lib/nav/routes.ts';
 	import { fleet } from '#lib/stream/fleet.svelte.ts';
@@ -35,10 +35,10 @@
 		</span>
 	</span>
 	{#if long}
-		<span class="desk sub"><span class="mono">{pin(d.source)}</span></span>
-		<span class="desk sub cut">{what} by {origin(d.origin)}</span>
+		<span class="desk sub"><span class="mono">{also(d.source, fleet.commits)}</span></span>
+		<span class="desk sub cut">{what} by {by(d.origin)}</span>
 		<span class="desk sub end">{plural(s.ordered.length, 'machine')}</span>
-		<span class="desk sub end">{clock(s.elapsed)}</span>
+		<span class="desk sub end">{s.elapsed ? clock(s.elapsed) : ''}</span>
 	{/if}
 	<span class="sub end">{long ? time(d.ordered_at) : ago(d.ordered_at, now.ms)}</span>
 </a>
@@ -99,7 +99,7 @@
 		}
 
 		.long {
-			grid-template-columns: 18px minmax(0, 1fr) 128px minmax(120px, 210px) 84px 52px 48px;
+			grid-template-columns: 18px minmax(0, 1fr) 128px 170px 84px 52px 48px;
 			align-items: center;
 		}
 

@@ -12,7 +12,7 @@ import {
 	state as machine,
 	T
 } from '#lib/test/cards.ts';
-import type { MachineCard, OutcomeView } from '#lib/wire/types.ts';
+import type { JobStateView, MachineCard, OutcomeView } from '#lib/wire/types.ts';
 import { result, standing, story, type Find } from './deployment.ts';
 import { course, doing, eta, overall, read, stateOf, TYPICAL, usual, went } from './job.ts';
 import { behind, broken, status } from './machine.ts';
@@ -182,6 +182,21 @@ describe('deployment', () => {
 			rows: [row('lab'), row('laptop', { wave: null, verdict: 'pending', job: null })]
 		});
 		expect(standing(d, find, T)).toMatchObject({ state: 'done', live: false, slowest: null });
+	});
+
+	test('an order replaced while its machine was away took none of the time', () => {
+		const replaced: JobStateView = {
+			kind: 'finished',
+			outcome: { kind: 'superseded', by: 9 }
+		};
+		const away = job({ state: replaced, started_at: T, finished_at: T });
+		const ran = finished(3, { kind: 'succeeded' }, T - 40_000 * s);
+		const d = deployment({
+			settled_at: T,
+			rows: [row('lab', { job: ran }), row('oracle', { verdict: 'superseded', job: away })]
+		});
+		expect(standing(d, find, T).ended).toBe(ran.finished_at);
+		expect(standing(d, find, T).elapsed).toBe(ran.finished_at! - ran.started_at!);
 	});
 
 	test('says how many machines failed', () => {

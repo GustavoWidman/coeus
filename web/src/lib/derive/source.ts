@@ -33,6 +33,18 @@ export function origin(o: OriginView): string {
 	}
 }
 
+/** who placed an order, in a word */
+export function by(o: OriginView): string {
+	switch (o.kind) {
+		case 'github':
+			return 'github';
+		case 'user':
+			return o.user;
+		case 'follow':
+			return 'itself';
+	}
+}
+
 /** whether an action changes the machine; a build is only a preview */
 export const changes = (action: ActionView) => action !== 'build';
 
