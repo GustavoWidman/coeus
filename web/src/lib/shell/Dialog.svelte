@@ -27,26 +27,27 @@
 	const FAR = 110;
 	const FLICK = 0.5;
 
-	let el: HTMLDialogElement;
+	let el: HTMLElement;
+	const took = () => (reduced() ? 0 : width.phone ? 220 : 130);
+
+	const fade = (_: Element) => ({ duration: took(), css: (t: number) => `opacity: ${t}` });
 
 	/** it goes back the way it came, from wherever a finger left it, whoever puts it away */
 	function leave(_: Element) {
-		if (reduced()) return { duration: 0 };
 		return width.phone
 			? {
-					duration: 220,
+					duration: took(),
 					easing: cubicOut,
 					css: (_: number, gone: number) =>
 						`transform: translateY(calc(${pulled}px + ${gone} * (100% - ${pulled}px)))`
 				}
 			: {
-					duration: 130,
+					duration: took(),
 					css: (t: number, gone: number) => `opacity: ${t}; transform: scale(${1 - gone * 0.02})`
 				};
 	}
 
 	const open = (dialog: HTMLDialogElement) => {
-		el = dialog;
 		dialog.showModal();
 		// or the button that closes it would have the focus, and its ring
 		dialog.querySelector('h2')?.focus();
@@ -88,10 +89,10 @@
 	aria-label={title}
 	{@attach open}
 	oncancel={(e) => (e.preventDefault(), close())}
-	onclick={(e) => e.target === el && close()}
-	out:leave|global
+	onclick={(e) => !el.contains(e.target as Node) && close()}
 >
-	<div class="in-it">
+	<div class="scrim" out:fade|global></div>
+	<div class="sheet" bind:this={el} out:leave|global>
 		<header onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
 			<h2 tabindex="-1">{title}</h2>
 			<button class="ib" onclick={() => close()} aria-label="close"><Icon name="close" /></button>
@@ -103,18 +104,36 @@
 
 <style>
 	dialog {
+		display: grid;
+		place-items: center;
+		width: 100%;
+		height: 100%;
+		background: none;
+		overflow: hidden;
+	}
+
+	dialog::backdrop {
+		background: none;
+	}
+
+	.scrim {
+		position: absolute;
+		inset: 0;
+		background: var(--scrim);
+		animation: appear var(--t2) var(--e);
+	}
+
+	.sheet {
+		position: relative;
+		display: flex;
+		flex-direction: column;
 		width: min(560px, calc(100vw - 48px));
 		max-height: min(760px, calc(100dvh - 64px));
 		border-radius: var(--r3);
+		background: var(--panel);
 		box-shadow: var(--lift);
 		overflow: hidden;
 		animation: rise var(--t2) var(--e);
-	}
-
-	.in-it {
-		display: flex;
-		flex-direction: column;
-		max-height: inherit;
 	}
 
 	header {
@@ -142,6 +161,12 @@
 		border-top: 1px solid var(--rule);
 	}
 
+	@keyframes appear {
+		from {
+			opacity: 0;
+		}
+	}
+
 	@keyframes rise {
 		from {
 			opacity: 0;
@@ -151,9 +176,12 @@
 
 	@media (max-width: 820px) {
 		dialog {
+			place-items: end;
+		}
+
+		.sheet {
 			width: 100%;
 			max-height: calc(100dvh - 48px);
-			margin: auto 0 0;
 			border-radius: var(--r3) var(--r3) 0 0;
 			animation: up 320ms cubic-bezier(0.32, 0.72, 0, 1);
 		}
