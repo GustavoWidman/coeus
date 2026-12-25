@@ -8,6 +8,7 @@ import { short } from '#lib/derive/format.ts';
 import { fleet } from '#lib/stream/fleet.svelte.ts';
 import { now } from '#lib/time/now.svelte.ts';
 import { parseReply } from '#lib/wire/parse-more.ts';
+import type { Said } from './acts.svelte.ts';
 import type {
 	ControlAction,
 	ControlOutcome,
@@ -22,14 +23,17 @@ import type {
 } from '#lib/wire/types.ts';
 
 let hello = $state.raw<Hello | null>(null);
+let asking: Promise<void> | null = null;
 
-/** asks whether the fleet takes orders from the app at all */
-export async function ask() {
+async function greet() {
 	try {
 		const res = await fetch('/api/hello', { cache: 'no-store' });
 		if (res.ok) hello = await res.json();
 	} catch {}
 }
+
+/** asks whether the fleet takes orders from the app at all */
+export const ask = () => (asking ??= greet().finally(() => (asking = null)));
 
 export const orders = {
 	/** the app offers orders only where they are taken */
@@ -111,10 +115,10 @@ function say(host: string, outcome: ControlOutcome): string {
 	}
 }
 
-/** one line for all of them: the first that failed if any did, or how many took it */
-async function tell(request: ControlRequest): Promise<string> {
+/** one line for all of them: how many took it, and the first that did not */
+async function tell(request: ControlRequest): Promise<Said> {
 	const results = await send(request);
-	if (results.length === 1) return say(results[0].host, results[0].outcome);
+	if (results.length === 1) return { text: say(results[0].host, results[0].outcome) };
 	const said: string[] = [];
 	const failed: string[] = [];
 	for (const { host, outcome } of results) {
@@ -125,8 +129,9 @@ async function tell(request: ControlRequest): Promise<string> {
 		}
 	}
 	if (!said.length) throw new Error(failed[0]);
-	const sent = `ordered on ${said.length} of ${results.length} machines`;
-	return failed.length ? `${sent}. ${failed[0]}` : `ordered on ${results.length} machines`;
+	return failed.length
+		? { text: `Ordered on ${said.length} of ${results.length}. ${failed[0]}`, partly: true }
+		: { text: `ordered on ${results.length} machines` };
 }
 
 /** a new order's id, drawn before it is sent so that it can be sent again and stay one order */
@@ -171,11 +176,13 @@ export const retry = (host: Hostname, job: JobCard) => {
 };
 
 /** stops whatever a deployment still has to do */
-export async function cancelAll(rows: DeploymentRow[]) {
+export async function cancelAll(rows: DeploymentRow[]): Promise<Said> {
 	const open = rows.filter((r) => r.wave !== null && r.job && r.job.state.kind !== 'finished');
 	if (!open.length) throw new Error('There is nothing left to cancel.');
 	const said = await Promise.allSettled(open.map((r) => cancel(r.host, r.job!.id)));
 	const ok = said.flatMap((s) => (s.status === 'fulfilled' ? [s.value] : []));
-	if (!ok.length) throw (said[0] as PromiseRejectedResult).reason;
-	return ok.length === 1 ? ok[0] : `stopping ${ok.length} jobs`;
+	const [bad] = said.flatMap((s) => (s.status === 'rejected' ? [s.reason as Error] : []));
+	if (!ok.length) throw bad;
+	if (bad) return { text: `Stopping ${ok.length} of ${said.length}. ${bad.message}`, partly: true };
+	return ok.length === 1 ? ok[0] : { text: `stopping ${ok.length} jobs` };
 }

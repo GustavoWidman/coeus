@@ -62,6 +62,59 @@ test('an order that went nowhere says why where it was given', async ({ open }) 
 	await expect(page).toHaveURL(new RegExp(`/deployments/${order}$`));
 });
 
+test('an order for something else is another order', async ({ open }) => {
+	const page = await open('/machines/altar', 70);
+	await page.route(CONTROL, (r) => r.fulfill({ status: 503, body: 'no machine answers' }));
+	await page.getByRole('button', { name: 'deploy to altar' }).first().click();
+	const sheet = page.getByRole('dialog', { name: 'deploy' });
+	const first = await sheet.locator('[data-act]').getAttribute('data-act');
+	await sheet.getByRole('button', { name: 'deploy to altar' }).click();
+	await expect(sheet.getByRole('alert')).not.toBeEmpty();
+	await sheet.getByRole('radio', { name: 'next boot' }).click();
+	await expect(sheet.locator('[data-act]')).not.toHaveAttribute('data-act', first!);
+});
+
+test('a sheet put away while its order is out leaves the screen alone', async ({ open }) => {
+	const page = await open('/machines/altar', 70);
+	let answer = () => {};
+	const held = new Promise<void>((ok) => (answer = ok));
+	await page.route(CONTROL, async (r) => {
+		await held;
+		await r.fulfill({
+			json: {
+				results: [
+					{ host: 'altar', outcome: { kind: 'started', job: 91 } },
+					{ host: 'lab', outcome: { kind: 'refused', detail: 'it is told to refuse' } }
+				]
+			}
+		});
+	});
+	await page.getByRole('button', { name: 'deploy to altar' }).first().click();
+	const sheet = page.getByRole('dialog', { name: 'deploy' });
+	const sent = ordered(page);
+	await sheet.getByRole('button', { name: 'deploy to altar' }).click();
+	await sent;
+	await sheet.getByRole('button', { name: 'close' }).click();
+	await expect(sheet).toHaveCount(0);
+	answer();
+	// not every machine took it, which is not what done looks like
+	const toast = page.locator('.toast');
+	await expect(toast).toHaveText('Ordered on 1 of 2. lab refused: it is told to refuse');
+	await expect(page).toHaveURL(/\/machines\/altar$/);
+});
+
+test('a server that did not say whether it takes orders is asked again', async ({ open, page }) => {
+	await page.route('**/api/hello', (r) => r.abort());
+	await page.route('**/api/stream', (r) => r.abort());
+	await open('/', 70);
+	await page.waitForTimeout(600);
+	await page.unroute('**/api/hello');
+	await page.unroute('**/api/stream');
+	await expect(page.getByRole('button', { name: 'deploy', exact: true }).first()).toBeVisible({
+		timeout: 10_000
+	});
+});
+
 test('what cannot be taken back has to be held', async ({ open }) => {
 	const page = await open('/machines/oracle-1', 70, 1);
 	let orders = 0;
