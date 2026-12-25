@@ -6,8 +6,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use super::{Host, Snapshots, actor::Command};
 use crate::{
     common::model::{
-        Admission, CancelReport, Generation, HostInfo, JobSelector, JobSummary, MachineView, Order,
-        Pinned, Rejection,
+        Admission, CancelReport, Commit, CommitSha, Generation, HostInfo, JobSelector, JobSummary,
+        MachineView, Order, Pinned, Rejection, Vitals,
     },
     job::{JobDir, JobStore},
     nix::FlakeRepo,
@@ -119,6 +119,17 @@ impl<H: Host> EngineHandle<H> {
 
     pub async fn generations(&self) -> Result<Vec<Generation>> {
         self.host.generations().await
+    }
+
+    /// asks the machine itself, never the engine's task, so a deployment
+    /// waits for no one who only looks
+    pub async fn vitals(&self) -> Result<Vitals> {
+        self.host.vitals().await
+    }
+
+    /// `rev` and what it builds on, newest first; empty when unknown here
+    pub async fn commits(&self, rev: CommitSha, limit: usize) -> Result<Vec<Commit>> {
+        self.host.commits(rev, limit).await
     }
 
     pub async fn resolve(&self, git_ref: &str) -> Result<Pinned> {

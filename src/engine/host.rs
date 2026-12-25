@@ -3,7 +3,7 @@ use std::future::Future;
 use eyre::Result;
 
 use crate::{
-    common::model::{Action, FdaStatus, Generation, HostInfo, JobId},
+    common::model::{Action, Commit, CommitSha, FdaStatus, Generation, HostInfo, JobId, Vitals},
     job::JobDir,
     platform::SystemFacts,
 };
@@ -19,6 +19,17 @@ pub trait Host: Send + Sync + 'static {
 
     /// newest first
     fn generations(&self) -> impl Future<Output = Result<Vec<Generation>>> + Send;
+
+    /// how hard the machine works
+    fn vitals(&self) -> impl Future<Output = Result<Vitals>> + Send;
+
+    /// `rev` and what it builds on, newest first, as far as nix's clones here
+    /// tell; empty when none of them holds it
+    fn commits(
+        &self,
+        rev: CommitSha,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<Commit>>> + Send;
 
     /// starts a runner for the job outside coeusd's own lifetime; a runner
     /// already running for it is not an error

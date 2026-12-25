@@ -12,8 +12,9 @@ use crate::{
         model::{AttachFrame, JobEvent, JobSelector, NarHash, Order, valid_ref},
         proto::{
             Ack, AttachBatch, AttachEnded, AttachStarted, CancelResponse, CatchUpResponse,
-            DeployAccepted, DeployRejected, Error, GenerationsResponse, HistoryResponse,
-            MachineUpdate, Packet, ResolveResponse, Role, TerminalSize, UploadDone, UploadReady,
+            CommitsResponse, DeployAccepted, DeployRejected, Error, GenerationsResponse,
+            HistoryResponse, MachineUpdate, Packet, ResolveResponse, Role, TerminalSize,
+            UploadDone, UploadReady, VitalsResponse,
         },
         stream::EncryptedStream,
     },
@@ -86,6 +87,20 @@ impl<H: Host> Session<H> {
                     }
                     Err(error) => self.refuse(error.to_string()).await?,
                 },
+                Packet::VitalsRequest(_) => match self.engine.vitals().await {
+                    Ok(vitals) => self.stream.send(VitalsResponse { vitals }).await?,
+                    Err(error) => self.refuse(error.to_string()).await?,
+                },
+                Packet::CommitsRequest(request) => {
+                    let limit = (request.limit as usize).min(CommitsResponse::MAX);
+                    match self.engine.commits(request.rev, limit).await {
+                        Ok(commits) => {
+                            let commits = commits.into_iter().map(Fit::fit).collect();
+                            self.stream.send(CommitsResponse { commits }).await?
+                        }
+                        Err(error) => self.refuse(error.to_string()).await?,
+                    }
+                }
                 Packet::RebootRequest(_) => self.reboot().await?,
                 Packet::WatchRequest(request) if request.follow => return self.watch().await,
                 Packet::WatchRequest(_) => {
