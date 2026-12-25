@@ -36,6 +36,28 @@ test('it follows a job to its end until it is scrolled away', async ({ open, isM
 	expect(await fromEnd(page)).toBeGreaterThan(600);
 });
 
+test('lines that come before the browser tells of a scroll leave the reader there', async ({
+	open,
+	page,
+	isMobile
+}) => {
+	await page.addInitScript(() => {
+		addEventListener('scroll', (e) => 'late' in window && e.stopImmediatePropagation(), true);
+	});
+	await open(RUNNING, 10, 1);
+	await expect(lines(page).first()).toBeAttached();
+	await toEnd(page, isMobile);
+	await expect.poll(() => fromEnd(page)).toBeLessThan(2);
+
+	const left = await page.evaluate(() => {
+		Object.assign(window, { late: true });
+		scrollBy({ top: -600 });
+		return scrollY;
+	});
+	await expect.poll(() => fromEnd(page), { timeout: 8000 }).toBeGreaterThan(640);
+	expect(await page.evaluate(() => scrollY)).toBe(left);
+});
+
 test('a log of twenty thousand lines draws only the ones near the screen', async ({
 	open,
 	page,
