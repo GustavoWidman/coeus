@@ -252,6 +252,51 @@ async fn a_read_only_key_watches_and_reads_logs() {
 }
 
 #[tokio::test]
+async fn a_job_that_lost_its_log_or_the_end_of_it_still_ends() {
+    let served = Served::start().await;
+    served
+        .client()
+        .await
+        .deploy(order(1))
+        .await
+        .unwrap()
+        .unwrap();
+    served.harness.release.notify_one();
+    served
+        .harness
+        .until(|view| view.recent.iter().any(|job| job.id == JobId(1)))
+        .await;
+    let (_, dir) = served
+        .harness
+        .engine
+        .locate(JobSelector::Id(JobId(1)))
+        .unwrap();
+    let outcome = async || {
+        let mut attachment = served
+            .reader()
+            .await
+            .attach(JobSelector::Id(JobId(1)), 0, None)
+            .await
+            .unwrap();
+        loop {
+            match attachment.next().await.unwrap() {
+                Some(AttachmentEvent::Ended { outcome, .. }) => break outcome,
+                Some(_) => {}
+                None => panic!("the attach ended without an outcome"),
+            }
+        }
+    };
+
+    let log = dir.path().join("log");
+    let written = std::fs::read(&log).unwrap();
+    std::fs::write(&log, &written[..written.len() - 5]).unwrap();
+    assert_eq!(outcome().await, Outcome::Succeeded);
+    std::fs::remove_file(&log).unwrap();
+    assert_eq!(outcome().await, Outcome::Succeeded);
+    served.stop();
+}
+
+#[tokio::test]
 async fn a_read_only_key_is_refused_work_and_keeps_its_connection() {
     let served = Served::start().await;
     let mut reader = served.reader().await;
