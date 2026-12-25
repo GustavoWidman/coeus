@@ -25,7 +25,7 @@ const token = (iat: number, exp: number) =>
 const session = (over: Partial<Session> = {}): Session => ({
 	token: token(T, T + 7 * 864e5),
 	viewer: { login: 'gustavo@github', device: 'iphone', expires_at: T + 7 * 864e5 },
-	via: 'https://lab.tail4a3ea.ts.net:45730',
+	via: 'https://lab.tail0000.ts.net:45730',
 	iat: T,
 	...over
 });

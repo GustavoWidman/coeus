@@ -18,7 +18,9 @@ export interface Seen {
 	messages: number;
 	/** streams opened */
 	streams: number;
-	/** when the last stream message arrived, on the page's `performance.now()` */
+	/** requests waiting for their answer */
+	asking: number;
+	/** when the page last asked or was told something, on its `performance.now()` */
 	last: number;
 	longTasks: number[] | null;
 	/** `kind|property|where` (a selector or `@keyframes name`) → times started */
@@ -26,6 +28,8 @@ export interface Seen {
 	/** animations started, all kinds together */
 	lasting: number;
 	frames: number[];
+	/** a text field has the focus, so its caret blinks */
+	readonly caret: boolean;
 }
 
 declare global {
@@ -43,11 +47,15 @@ export function probe(config: ProbeConfig) {
 	const seen: Seen = {
 		messages: 0,
 		streams: 0,
+		asking: 0,
 		last: 0,
 		longTasks: null,
 		animations: {},
 		lasting: 0,
-		frames: []
+		frames: [],
+		get caret() {
+			return !!document.activeElement?.matches('input, textarea');
+		}
 	};
 
 	// the clock
@@ -81,32 +89,27 @@ export function probe(config: ProbeConfig) {
 			} else if ('deployments' in r) {
 				if (event.kind === 'snapshot') event.deployments = [];
 				if (event.kind === 'deployment' || event.kind === 'deployment_removed') return null;
+			} else {
+				if (event.kind === 'snapshot') event.vitals = [];
+				if (event.kind === 'vitals') return null;
 			}
 		}
 		return event;
 	};
-	const extraLines = config.rewrites.reduce((n, r) => n + ('lines' in r ? r.lines : 0), 0);
-	const filler = () => {
-		const kinds = ['build', 'output', 'output', 'fetch'];
-		const lines = Array.from({ length: extraLines }, (_, i) => ({
-			at: null,
-			kind: kinds[i % kinds.length],
-			text: `building '/nix/store/${(i * 7919).toString(36).padStart(8, '0')}-package-${i}.drv'`,
-			prefix: i % 4 === 1 ? 'rustc-1.84.0' : null
-		}));
-		return `id: 0\nevent: lines\ndata: ${JSON.stringify({ kind: 'lines', lines, end: 0 })}\n\n`;
-	};
-
 	const realFetch = fetch;
 	globalThis.fetch = async (input, init) => {
-		const response = await realFetch(input, init);
+		seen.asking++;
+		seen.last = performance.now();
+		const response = await realFetch(input, init).finally(() => {
+			seen.asking--;
+			seen.last = performance.now();
+		});
 		const type = response.headers.get('content-type') ?? '';
 		if (!response.ok || !response.body || !type.startsWith('text/event-stream')) return response;
 		seen.streams++;
 		const decoder = new TextDecoder();
 		const encoder = new TextEncoder();
 		let rest = '';
-		let filled = extraLines === 0;
 		const frame = (text: string): string | null => {
 			const data = text
 				.split('\n')
@@ -119,12 +122,7 @@ export function probe(config: ProbeConfig) {
 			const event = rewrite(JSON.parse(data.join('\n')));
 			if (!event) return null;
 			const head = text.split('\n').filter((l) => !l.startsWith('data:'));
-			let out = [...head, `data: ${JSON.stringify(event)}`].join('\n');
-			if (!filled && event.kind === 'started') {
-				filled = true;
-				out += '\n\n' + filler().trimEnd();
-			}
-			return out;
+			return [...head, `data: ${JSON.stringify(event)}`].join('\n');
 		};
 		const body = response.body.pipeThrough(
 			new TransformStream<Uint8Array, Uint8Array>({

@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { PERIOD, PROBING, next, ping, step, type Phase } from './signin.ts';
 
 const T = 1_794_927_600_000;
-const LAB = 'https://lab.tail4a3ea.ts.net:45730';
-const ORACLE = 'https://oracle-1.tail4a3ea.ts.net:45730';
+const LAB = 'https://lab.tail0000.ts.net:45730';
+const ORACLE = 'https://oracle-1.tail0000.ts.net:45730';
 
 describe('step', () => {
 	test('asks again a period after an unanswered round', () => {

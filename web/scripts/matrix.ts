@@ -7,10 +7,10 @@
  * they left it and the page sits still for 2 s more, so DOM growth is measured in a state that
  * does not change: a leak, not what the updates added.
  *
- *   bun scripts/matrix.ts [--only screen=fleet,log] [--only state=building] [--only target=app]
+ *   bun scripts/matrix.ts [--only screen=fleet,job] [--only state=building]
  *     [--engines chromium,webkit] [--workers 4] [--window 10] [--repeat 1]
- *     [--out test-results/matrix] [--trace] [--reference <prototype dir>] [--web-dir build]
- *     [--coeus <binary>] [--no-timings] [--no-gate] [--shots-only] [--against <run dir>]
+ *     [--out test-results/matrix] [--trace] [--web-dir build] [--coeus <binary>] [--no-timings]
+ *     [--no-gate] [--shots-only] [--against <run dir>]
  *   bun scripts/matrix.ts --from <matrix-results.json> [--no-timings] [--against <run dir>]
  *
  * Chromium measures every cell through the DevTools protocol: long tasks, frames presented and
@@ -20,19 +20,17 @@
  * animation the page starts is recorded with the property it animates.
  *
  * The run writes matrix-results.json and a screenshot per cell into --out, then checks the
- * app's cells against matrix-budget.json. Counts are checked everywhere; frame timing and GPU
+ * cells against matrix-budget.json. Counts are checked everywhere; frame timing and GPU
  * memory only without --no-timings, since a machine without a GPU rasterizes on its CPU. Dropped
  * frames vary from run to run on a busy machine, so --repeat runs each live window that many
  * times and keeps the one with the median share of dropped frames. --shots-only takes the
- * screenshots and measures nothing. --against lists the app's screens whose screenshots differ
+ * screenshots and measures nothing. --against lists the screens whose screenshots differ
  * from another run's, with a picture of where, and that run must come from the same machine:
- * an AMD and an Intel CPU draw some pixels differently. --reference also runs each state in the
- * design prototype and reports how far each app screenshot is from the prototype's.
+ * an AMD and an Intel CPU draw some pixels differently.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { createServer as createHttpServer } from 'node:http';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { cpus } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -45,7 +43,7 @@ import {
 	type Page
 } from '@playwright/test';
 import { ALLOWED, EXCEPTIONS } from './motion-lint.ts';
-import { probe, type ProbeConfig, type Seen } from '../tests/matrix/probe.ts';
+import { probe, type Seen } from '../tests/matrix/probe.ts';
 import { stubPush } from '../tests/matrix/push.ts';
 import {
 	STATES,
@@ -53,6 +51,7 @@ import {
 	type Cell,
 	type Engine,
 	type Net,
+	type State,
 	type Step,
 	type Viewport
 } from '../tests/matrix/states.ts';
@@ -62,8 +61,6 @@ const WEB = resolve(import.meta.dirname, '..');
 const START = 1_794_927_600_000;
 const IDLE = 2;
 const MiB = 1_048_576;
-
-type Target = 'app' | 'reference';
 
 function args() {
 	const a = process.argv.slice(2);
@@ -77,7 +74,6 @@ function args() {
 		const [k, v] = x.split('=');
 		only.set(k, new Set(v.split(',')));
 	});
-	const reference = get('--reference');
 	return {
 		only,
 		engines: (get('--engines')?.split(',') ?? ['chromium', 'webkit']) as Engine[],
@@ -86,7 +82,6 @@ function args() {
 		repeat: Number(get('--repeat') ?? 1),
 		out: resolve(get('--out') ?? join(WEB, 'test-results/matrix')),
 		trace: a.includes('--trace'),
-		reference: reference ? resolve(reference) : null,
 		webDir: resolve(get('--web-dir') ?? join(WEB, 'build')),
 		coeus: resolve(get('--coeus') ?? join(WEB, '../target/release/coeus')),
 		from: get('--from'),
@@ -117,6 +112,8 @@ interface Window {
 	/** frame intervals from the page's own frame callbacks, ms */
 	intervals: { p50: number; p95: number; max: number } | null;
 	longTasks: number[] | null;
+	/** a text field had the focus */
+	caret: boolean;
 	layers: number | null;
 	nodes: number | null;
 	/**
@@ -132,7 +129,6 @@ interface Window {
 interface Result {
 	id: string;
 	engine: Engine;
-	target: Target;
 	screen: string;
 	state: string;
 	theme: string;
@@ -150,8 +146,6 @@ interface Result {
 	animations: Record<string, number>;
 	/** animations longer than 1 ms, counted under reduced motion */
 	lasting: number;
-	/** share of pixels that differ from the prototype's screenshot */
-	reference?: number;
 }
 
 /** what one change costs a page by itself, per change */
@@ -235,37 +229,6 @@ class Fixture {
 	stop() {
 		this.proc.kill();
 	}
-}
-
-/**
- * The prototype served from disk. Its Google Fonts stylesheet is answered with the fonts the app
- * ships, so it renders the same faces without a network.
- */
-async function servePrototype(dir: string) {
-	const fonts = join(WEB, 'node_modules/@fontsource-variable');
-	const TYPES: Record<string, string> = {
-		html: 'text/html',
-		css: 'text/css',
-		js: 'text/javascript',
-		woff2: 'font/woff2'
-	};
-	const server = createHttpServer((req, res) => {
-		const path = new URL(req.url!, 'http://x').pathname;
-		const file = path.startsWith('/__fonts/')
-			? join(fonts, path.slice(9))
-			: join(dir, path === '/' ? 'index.html' : path);
-		if (!existsSync(file)) return res.writeHead(404).end();
-		res.writeHead(200, { 'content-type': TYPES[file.split('.').pop()!] ?? '' });
-		res.end(readFileSync(file));
-	});
-	await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
-	const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-	const face = (family: string, file: string) =>
-		`@font-face{font-family:'${family}';font-display:block;font-weight:100 900;font-stretch:75% 100%;src:url(${base}/__fonts/${file}) format('woff2-variations')}`;
-	const css =
-		face('Instrument Sans', 'instrument-sans/files/instrument-sans-latin-wdth-normal.woff2') +
-		face('Geist Mono', 'geist-mono/files/geist-mono-latin-wght-normal.woff2');
-	return { base, css, stop: () => server.close() };
 }
 
 // ---------------------------------------------------------------------------------------
@@ -388,6 +351,7 @@ class Instruments {
 			frames,
 			intervals: null,
 			longTasks: after.longTasks?.slice(before.longTasks?.length ?? 0) ?? null,
+			caret: after.caret,
 			layers: this.maxLayers,
 			nodes: held.Nodes,
 			growth: m0.Nodes ? round((held.Nodes - m0.Nodes) / m0.Nodes, 3) : null,
@@ -500,11 +464,12 @@ const seen = (page: Page) => page.evaluate(() => structuredClone(window.__matrix
  * the one followed by this much silence while the fleet's clock is held.
  */
 const QUIET = 250;
+const HELD = 1500;
 
 /**
  * Waits for fonts, the stream's first message, and then for the page to come to rest: no
- * stream message for QUIET ms, nothing the page marks `aria-busy` (a log loading or settling,
- * a sheet rising), and no finite animation running.
+ * stream message for QUIET ms, no request unanswered (but for one a state holds, once it has
+ * waited HELD ms), nothing the page marks `aria-busy`, and no finite animation running.
  */
 async function settle(page: Page, streamed: boolean) {
 	await page.evaluate(() => document.fonts.ready.then(() => undefined));
@@ -522,8 +487,9 @@ async function settle(page: Page, streamed: boolean) {
 	}
 	await page
 		.waitForFunction(
-			(quiet) =>
-				performance.now() - window.__matrix.seen.last >= quiet &&
+			([quiet, held]) =>
+				performance.now() - window.__matrix.seen.last >=
+					(window.__matrix.seen.asking ? held : quiet) &&
 				!document.querySelector('[aria-busy="true"]') &&
 				!document
 					.getAnimations()
@@ -532,7 +498,7 @@ async function settle(page: Page, streamed: boolean) {
 							a.playState === 'running' &&
 							Number.isFinite(Number(a.effect?.getComputedTiming().endTime))
 					),
-			QUIET,
+			[QUIET, HELD],
 			{ timeout: 5000, polling: 50 }
 		)
 		.catch(() => {});
@@ -544,14 +510,12 @@ async function settle(page: Page, streamed: boolean) {
 interface Run {
 	cell: Cell;
 	engine: Engine;
-	target: Target;
 }
 
 class Worker {
 	constructor(
 		private browsers: Record<Engine, Browser>,
-		private fixture: Fixture | null,
-		private prototype: { base: string; css: string } | null
+		private fixture: Fixture
 	) {}
 
 	/** a run that fails for any reason but an unreached state gets one more try */
@@ -569,10 +533,11 @@ class Worker {
 		}
 	}
 
-	private async attempt({ cell, engine, target }: Run): Promise<Result> {
+	private async attempt(r: Run): Promise<Result> {
+		const { cell, engine } = r;
 		const { state } = cell;
-		const result = blank({ cell, engine, target });
-		const name = `${cell.id}.${engine}${target === 'app' ? '' : '.reference'}`;
+		const result = blank(r);
+		const name = `${cell.id}.${engine}`;
 		const animations = (s: Seen) => {
 			for (const [k, n] of Object.entries(s.animations))
 				result.animations[k] = (result.animations[k] ?? 0) + n;
@@ -582,9 +547,9 @@ class Worker {
 		// the state, photographed, then 2 s at rest
 		const ctx = await context(this.browsers[engine], cell);
 		try {
-			const page = await this.open(ctx, run(cell, engine, target), state.t, false);
+			const page = await this.open(ctx, state, state.t);
 			const instruments = engine === 'chromium' ? await Instruments.attach(page) : null;
-			await this.steps(page, ctx, { cell, engine, target }, state.t);
+			await this.steps(page, ctx, state);
 			const file = join(opt.out, 'shots', `${name}.png`);
 			// endless animations stand at their start, so the picture is the same every run
 			const png = await page.screenshot({ path: file, caret: 'hide', animations: 'disabled' });
@@ -619,31 +584,26 @@ class Worker {
 		for (let i = 0; i < opt.repeat; i++) {
 			const ctx = await context(this.browsers[engine], cell);
 			try {
-				const page = await this.open(ctx, run(cell, engine, target), state.live, true);
+				const page = await this.open(ctx, state, state.live);
 				const instruments = engine === 'chromium' ? await Instruments.attach(page) : null;
 				await settle(page, true);
 				const before = await seen(page);
 				await instruments?.start();
 				if (engine === 'webkit') await page.evaluate(() => window.__matrix.frames(true));
-				if (target === 'app') {
-					const status = await this.fixture!.seek(state.live, 1);
-					await page.evaluate((now) => window.__matrix.run(now), status.now);
-				}
+				const status = await this.fixture.seek(state.live, 1);
+				await page.evaluate((now) => window.__matrix.run(now), status.now);
 				await page.waitForTimeout(opt.window * 1000);
 				// held where it ran to: moving it anywhere would be one more change
-				if (target === 'app') {
-					const held = await this.fixture!.seek(null);
-					await page.evaluate((now) => window.__matrix.hold(now), held.now);
-				}
+				const held = await this.fixture.seek(null);
+				await page.evaluate((now) => window.__matrix.hold(now), held.now);
 				const after = await seen(page);
 				const keep = this.keep(`${name}.live${i ? `.${i}` : ''}`);
 				const w = instruments
 					? await instruments.stop(opt.window, before, after, keep)
 					: webkitWindow(opt.window, before, after);
-				// the prototype runs its own clock, so it never holds still
 				if (instruments) {
 					await settle(page, false);
-					w.growth = target === 'app' ? await instruments.growth(IDLE) : null;
+					w.growth = await instruments.growth(IDLE);
 				}
 				windows.push(w);
 				animations(after);
@@ -663,76 +623,52 @@ class Worker {
 	}
 
 	/** a page at `t` on the timeline, with the state's network answers and stream rewrites */
-	private async open(ctx: BrowserContext, r: Run, t: number, live: boolean): Promise<Page> {
-		const { state } = r.cell;
-		let config: ProbeConfig;
-		let url: string;
-		if (r.target === 'app') {
-			const status = await this.fixture!.seek(t);
-			config = { now: status.now, rewrites: state.rewrite ?? [] };
-			url = this.fixture!.base + state.path;
-		} else {
-			const ref = state.reference!;
-			const hash = [`s=${ref.s}`, t > 0 && `t=${t}`, `v=${live ? 1 : 0}`, ref.hash]
-				.filter(Boolean)
-				.join('&');
-			config = { now: START, rewrites: [] };
-			url = `${this.prototype!.base}/#${hash}`;
-			const css = this.prototype!.css;
-			await ctx.route('https://fonts.googleapis.com/**', (route) =>
-				route.fulfill({ contentType: 'text/css', body: css })
-			);
-		}
-		await ctx.addInitScript(probe, config);
+	private async open(ctx: BrowserContext, state: State, t: number): Promise<Page> {
+		const { now } = await this.fixture.seek(t);
+		await ctx.addInitScript(probe, { now, rewrites: state.rewrite ?? [] });
 		if (state.push) await ctx.addInitScript(stubPush, state.push);
 		for (const net of state.net ?? []) await route(ctx, net);
 		const page = await ctx.newPage();
-		await page.goto(url);
-		if (r.target === 'reference')
-			for (const go of state.reference!.go ?? []) {
-				await settle(page, false);
-				await page.evaluate((g) => (window as any).__coeus.go(g), go);
-			}
+		await page.goto(this.fixture.base + state.path);
 		return page;
 	}
 
-	private async steps(page: Page, ctx: BrowserContext, r: Run, t: number) {
-		const streamed = !(r.cell.state.net ?? []).some((n) => /stream|\*\*\/api\/\*\*/.test(n.url));
-		await settle(page, streamed && r.target === 'app');
-		for (const step of r.cell.state.steps ?? []) {
-			await this.step(page, ctx, r, step, t);
+	private async steps(page: Page, ctx: BrowserContext, state: State) {
+		let { t } = state;
+		await settle(page, !(state.net ?? []).some((n) => /stream|\*\*\/api\/\*\*/.test(n.url)));
+		for (const step of state.steps ?? []) {
+			await this.step(page, ctx, step, t);
 			if ('advance' in step) t += step.advance;
 			await settle(page, false);
 		}
 	}
 
-	private async step(page: Page, ctx: BrowserContext, r: Run, step: Step, t: number) {
-		if ('click' in step) {
-			const el = page.locator(step.click, step.text ? { hasText: step.text } : {}).first();
-			if (!(await el.count())) throw new Unreached(`nothing matches ${describe(step)}`);
-			await el.click();
-		} else if ('scroll' in step) {
-			const el = page.locator(step.scroll).first();
-			if (!(await el.count())) throw new Unreached(`nothing matches ${step.scroll}`);
-			await el.evaluate((e, top) => e.scrollTo({ top }), step.top);
-		} else if ('advance' in step) {
-			if (r.target === 'app') {
-				const status = await this.fixture!.seek(t, 1);
-				await page.evaluate((now) => window.__matrix.run(now), status.now);
-				await page.waitForTimeout(step.advance * 1000);
-				const held = await this.fixture!.seek(t + step.advance);
-				await page.evaluate((now) => window.__matrix.hold(now), held.now);
-				// the page's clock reads the time once a second, so its next tick shows where it held,
-				// and the tick after puts plain text back where the last update rolled digits
-				await page.waitForTimeout(2100);
-			} else {
-				// the prototype's speed lives in its developer panel
-				await page.keyboard.press('.');
-				await page.click('[data-dev="v:1"]');
-				await page.waitForTimeout(step.advance * 1000);
-				await page.click('[data-dev="v:0"]');
-				await page.keyboard.press('.');
-			}
+	private async step(page: Page, ctx: BrowserContext, step: Step, t: number) {
+		const find = async (selector: string) => {
+			const el = page.locator(selector).first();
+			await el.waitFor({ timeout: 3000 }).catch(() => {
+				throw new Unreached(`nothing matches ${selector}`);
+			});
+			return el;
+		};
+		if ('click' in step) await (await find(step.click)).click();
+		else if ('hold' in step) {
+			await (await find(step.hold)).hover();
+			await page.mouse.down();
+			await page.waitForTimeout(step.ms);
+			if (step.release !== false) await page.mouse.up();
+		} else if ('fill' in step) await (await find(step.fill)).fill(step.text);
+		else if ('select' in step) await (await find(step.select)).selectOption(step.value);
+		else if ('press' in step) await page.keyboard.press(step.press);
+		else if ('scroll' in step) await page.evaluate((top) => scrollTo({ top }), step.scroll);
+		else if ('advance' in step) {
+			const status = await this.fixture.seek(t, 1);
+			await page.evaluate((now) => window.__matrix.run(now), status.now);
+			await page.waitForTimeout(step.advance * 1000);
+			const held = await this.fixture.seek(t + step.advance);
+			await page.evaluate((now) => window.__matrix.hold(now), held.now);
+			// the page's clock reads the time once a second, so its next tick shows where it held
+			await page.waitForTimeout(1100);
 		} else if ('reload' in step) await page.reload();
 		else if ('net' in step) await route(ctx, step.net);
 		else if ('restore' in step) await ctx.unroute(step.restore);
@@ -740,12 +676,9 @@ class Worker {
 	}
 }
 
-const run = (cell: Cell, engine: Engine, target: Target): Run => ({ cell, engine, target });
-
-const blank = ({ cell, engine, target }: Run): Result => ({
+const blank = ({ cell, engine }: Run): Result => ({
 	id: cell.id,
 	engine,
-	target,
 	screen: cell.state.screen,
 	state: cell.state.name,
 	theme: cell.theme,
@@ -759,11 +692,6 @@ const blank = ({ cell, engine, target }: Run): Result => ({
 	animations: {},
 	lasting: 0
 });
-const describe = (step: Step) =>
-	'click' in step
-		? `${step.click}${step.text ? ` with "${step.text}"` : ''}`
-		: JSON.stringify(step);
-
 function webkitWindow(seconds: number, before: Seen, after: Seen): Window {
 	const f = [...after.frames].sort((a, b) => a - b);
 	const q = (p: number) => f[Math.min(f.length - 1, Math.floor(p * f.length))] ?? 0;
@@ -778,6 +706,7 @@ function webkitWindow(seconds: number, before: Seen, after: Seen): Window {
 		frames: null,
 		intervals: f.length ? { p50: q(0.5), p95: q(0.95), max: f.at(-1)! } : null,
 		longTasks: null,
+		caret: after.caret,
 		layers: null,
 		nodes: null,
 		growth: null,
@@ -855,7 +784,7 @@ async function calibrate(browser: Browser): Promise<Calibration> {
 }
 
 // ---------------------------------------------------------------------------------------
-// the reference: how far each app screenshot is from the prototype's
+// how far one screenshot is from another
 
 async function compare(browser: Browser, a: string, b: string, out: string): Promise<number> {
 	const page = await browser.newPage();
@@ -915,7 +844,7 @@ interface Budget {
 	counts: {
 		longTasks: number;
 		layouts: { perMessage: number; perSecond: number };
-		recalcs: { perMessage: number; perSecond: number };
+		recalcs: { perMessage: number; perSecond: number; caretPerSecond: number };
 		idlePaintsPerSecond: number;
 		layers: Record<Viewport, number>;
 		nodes: number;
@@ -945,7 +874,7 @@ function gate(all: Results, timings: boolean): string[] {
 	const budget = JSON.parse(readFileSync(join(WEB, 'matrix-budget.json'), 'utf8')) as Budget;
 	const c = budget.counts;
 	const problems: string[] = [];
-	for (const r of all.results.filter((r) => r.target === 'app')) {
+	for (const r of all.results) {
 		const fail = (what: string) => problems.push(`${key(r)}: ${what}`);
 		if (r.outcome.startsWith('error')) fail(r.outcome);
 		for (const a of Object.keys(r.animations)) if (!composited(a)) fail(`animates ${a}`);
@@ -967,7 +896,9 @@ function gate(all: Results, timings: boolean): string[] {
 			const per = (b: { perMessage: number; perSecond: number }) =>
 				b.perMessage * w.messages + b.perSecond * w.seconds;
 			over('layouts', w.layouts, per(c.layouts));
-			over('style recalcs', w.recalcs, per(c.recalcs));
+			// chromium restyles the page for each blink of a caret while anything else animates
+			const caret = w.caret ? c.recalcs.caretPerSecond * w.seconds : 0;
+			over('style recalcs', w.recalcs, per(c.recalcs) + caret);
 			if (name === 'idle') over('paints', w.paints, c.idlePaintsPerSecond * w.seconds);
 			over('DOM growth', w.growth, c.growth);
 			if (timings && w.frames) over('dropped frames', dropped(w), budget.timings.dropped);
@@ -981,20 +912,20 @@ function gate(all: Results, timings: boolean): string[] {
 // against another run
 
 /**
- * the app's cells whose screenshot, or why there is none, differs from the same cell in the run
+ * the cells whose screenshot, or why there is none, differs from the same cell in the run
  * in `dir`, each changed screenshot with a picture of the pixels that moved
  */
 async function against(all: Results, here: string, dir: string): Promise<string[]> {
 	const other = JSON.parse(readFileSync(join(dir, 'matrix-results.json'), 'utf8')) as Results;
 	if (other.platform !== all.platform)
 		throw new Error(`${dir} ran on ${other.platform}, this run on ${all.platform}`);
-	const before = new Map(other.results.filter((r) => r.target === 'app').map((r) => [key(r), r]));
+	const before = new Map(other.results.map((r) => [key(r), r]));
 	const out = join(opt.out, 'against');
 	mkdirSync(out, { recursive: true });
 	const changes: string[] = [];
 	const browser = await chromium.launch({ channel: 'chromium' });
 	try {
-		for (const r of all.results.filter((r) => r.target === 'app')) {
+		for (const r of all.results) {
 			const was = before.get(key(r));
 			before.delete(key(r));
 			if (!was) {
@@ -1024,7 +955,6 @@ function report(all: Results) {
 	const cols = [
 		'cell',
 		'engine',
-		'target',
 		'out',
 		'msgs',
 		'lay',
@@ -1038,8 +968,7 @@ function report(all: Results) {
 		'lyr',
 		'nodes',
 		'heap',
-		'gpu',
-		'ref'
+		'gpu'
 	];
 	const rows = [cols];
 	const n = (x: number | null | undefined) => (x === null || x === undefined ? '-' : String(x));
@@ -1053,7 +982,6 @@ function report(all: Results) {
 			rows.push([
 				`${r.id}${name === 'live' ? ' (live)' : ''}`,
 				r.engine,
-				r.target,
 				r.outcome.split(':')[0],
 				n(w?.messages),
 				n(w?.layouts),
@@ -1067,8 +995,7 @@ function report(all: Results) {
 				n(w?.layers),
 				n(w?.nodes),
 				n(w?.heapMB),
-				n(w?.gpuMB),
-				n(r.reference)
+				n(w?.gpuMB)
 			]);
 		}
 	}
@@ -1095,17 +1022,10 @@ async function main(): Promise<Results> {
 			pick('viewport', c.viewport) &&
 			pick('motion', c.motion)
 	);
-	const targets = (['app', 'reference'] as Target[]).filter(
-		(t) => pick('target', t) && (t === 'app' || opt.reference)
-	);
 	const runs = cells.flatMap((cell) =>
 		opt.engines
 			.filter((e) => pick('engine', e) && (e === 'chromium' || cell.viewport === 'phone'))
-			.flatMap((engine) =>
-				targets
-					.filter((t) => t === 'app' || cell.state.reference)
-					.map((target) => run(cell, engine, target))
-			)
+			.map((engine): Run => ({ cell, engine }))
 	);
 	mkdirSync(join(opt.out, 'shots'), { recursive: true });
 	if (opt.trace) mkdirSync(join(opt.out, 'traces'), { recursive: true });
@@ -1123,10 +1043,7 @@ async function main(): Promise<Results> {
 		webkit: opt.engines.includes('webkit') ? await webkit.launch() : (null as unknown as Browser)
 	});
 	const browsers = await Promise.all(Array.from({ length: opt.workers }, launch));
-	const prototype = opt.reference ? await servePrototype(opt.reference) : null;
-	const fixtures = targets.includes('app')
-		? await Promise.all(Array.from({ length: opt.workers }, () => Fixture.start()))
-		: [];
+	const fixtures = await Promise.all(Array.from({ length: opt.workers }, () => Fixture.start()));
 	const versions = Object.fromEntries(
 		Object.entries(browsers[0])
 			.filter(([, b]) => b)
@@ -1140,7 +1057,7 @@ async function main(): Promise<Results> {
 		let done = 0;
 		await Promise.all(
 			browsers.map(async (mine, i) => {
-				const worker = new Worker(mine, fixtures[i] ?? null, prototype);
+				const worker = new Worker(mine, fixtures[i]);
 				for (let r = queue.shift(); r; r = queue.shift()) {
 					results.push(await worker.run(r));
 					done++;
@@ -1149,29 +1066,14 @@ async function main(): Promise<Results> {
 				}
 			})
 		);
-		for (const r of results.filter((r) => r.target === 'app' && r.shot)) {
-			const ref = results.find(
-				(x) => x.target === 'reference' && x.id === r.id && x.engine === r.engine && x.shot
-			);
-			if (!ref) continue;
-			const out = join(opt.out, 'shots', `${r.id}.${r.engine}.diff.png`);
-			r.reference = await compare(
-				browsers[0].chromium,
-				join(opt.out, r.shot!.file),
-				join(opt.out, ref.shot!.file),
-				out
-			);
-		}
 	} finally {
 		for (const f of fixtures) f.stop();
-		prototype?.stop();
 		for (const b of browsers) {
 			await b.chromium.close();
 			await b.webkit?.close();
 		}
 	}
-	const order = (r: Result) => `${r.id}.${r.engine}.${r.target}`;
-	results.sort((a, b) => order(a).localeCompare(order(b)));
+	results.sort((a, b) => key(a).localeCompare(key(b)));
 	return {
 		platform: platform(),
 		browsers: versions,
@@ -1206,7 +1108,5 @@ if (opt.gate || opt.from) {
 		console.error(`\nmatrix: ${problems.length} problem(s)`);
 		process.exit(1);
 	}
-	console.error(
-		`matrix: ${all.results.filter((r) => r.target === 'app').length} results within budget`
-	);
+	console.error(`matrix: ${all.results.length} results within budget`);
 }

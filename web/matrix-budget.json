@@ -2,7 +2,7 @@
 	"counts": {
 		"longTasks": 0,
 		"layouts": { "perMessage": 2.5, "perSecond": 1 },
-		"recalcs": { "perMessage": 9, "perSecond": 1 },
+		"recalcs": { "perMessage": 9, "perSecond": 1, "caretPerSecond": 2.5 },
 		"idlePaintsPerSecond": 1,
 		"layers": { "phone": 30, "desktop": 45 },
 		"nodes": 2500,
