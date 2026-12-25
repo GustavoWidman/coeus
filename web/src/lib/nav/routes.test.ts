@@ -7,7 +7,7 @@ test.each([
 	[{ screen: 'deployment', order: '2d2eef4459f7ebbf' }, '/deployments/2d2eef4459f7ebbf'],
 	[{ screen: 'machine', host: 'oracle 1/2' }, '/machines/oracle%201%2F2'],
 	[{ screen: 'job', host: 'lab', job: 58 }, '/machines/lab/jobs/58'],
-	[{ screen: 'job', host: 'lab', job: 58, line: 231 }, '/machines/lab/jobs/58#L231'],
+	[{ screen: 'job', host: 'lab', job: 58, line: 230 }, '/machines/lab/jobs/58#L231'],
 	[{ screen: 'settings' }, '/settings'],
 	[{ screen: 'signin' }, '/signin']
 ] as [Route, string][])('%o is %s, both ways', (route, path) => {

@@ -5,7 +5,7 @@ export type Route =
 	| { screen: 'deployments' }
 	| { screen: 'deployment'; order: string }
 	| { screen: 'machine'; host: string }
-	/** `line` opens the job's log there */
+	/** `line` opens the job's log there; an address counts lines from 1, as the log shows them */
 	| { screen: 'job'; host: string; job: number; line?: number }
 	| { screen: 'settings' }
 	| { screen: 'signin' };
@@ -31,8 +31,8 @@ export function parse(path: string): Route | null {
 		if (!m) continue;
 		try {
 			const found = route(...m.slice(1).map(decodeURIComponent));
-			const line = /^L(\d+)$/.exec(fragment ?? '');
-			return found.screen === 'job' && line ? { ...found, line: +line[1] } : found;
+			const line = /^L([1-9]\d*)$/.exec(fragment ?? '');
+			return found.screen === 'job' && line ? { ...found, line: +line[1] - 1 } : found;
 		} catch {
 			return null;
 		}
@@ -50,7 +50,7 @@ export function href(route: Route): string {
 		case 'machine':
 			return `/machines/${e(route.host)}`;
 		case 'job': {
-			const line = route.line === undefined ? '' : `#L${route.line}`;
+			const line = route.line === undefined ? '' : `#L${route.line + 1}`;
 			return `/machines/${e(route.host)}/jobs/${route.job}${line}`;
 		}
 		default:

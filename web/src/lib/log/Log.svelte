@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 	import { clock, plural } from '#lib/derive/format.ts';
+	import { now } from '#lib/time/now.svelte.ts';
 	import Icon from '#lib/ui/Icon.svelte';
 	import { width } from '#lib/ui/width.svelte.ts';
 	import type { LogLine, Ms } from '#lib/wire/types.ts';
@@ -59,7 +60,8 @@
 	function phase(i: number) {
 		const { lines } = listing;
 		const next = lines.findIndex((l, k) => k > i && l.kind === 'phase');
-		const end = lines[next < 0 ? lines.length - 1 : next].at;
+		const end =
+			next < 0 && !view.job.over ? Math.max(now.ms, lines.at(-1)!.at) : lines.at(next)!.at;
 		return { took: clock(end - lines[i].at), lines: (next < 0 ? lines.length : next) - i - 1 };
 	}
 
@@ -89,7 +91,7 @@
 	{@attach view.attach}
 	oncopy={copy}
 >
-	<span class="probe" data-probe aria-hidden="true">{'0'.repeat(100)}</span>
+	<div class="probe" aria-hidden="true"><span data-probe>{'0'.repeat(100)}</span></div>
 	<div class="lines" style:height="{height}px">
 		{#each drawn as { i, line, top, time, from } (i)}
 			{#if line.kind === 'phase'}
@@ -153,8 +155,11 @@
 		letter-spacing: 0;
 	}
 
+	/* a text to measure, clipped so that its length is never the page's */
 	.probe {
 		position: absolute;
+		width: 0;
+		overflow: hidden;
 		visibility: hidden;
 		white-space: pre;
 		pointer-events: none;
