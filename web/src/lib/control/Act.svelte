@@ -1,9 +1,11 @@
 <!--
 	A button that gives an order. Everything it may read lies in one cell, so it never changes
-	size, and an order that cannot be taken back has to be held down until it has filled.
+	size, and an order that cannot be taken back has to be held down until it has filled,
+	or, where nothing may move, for as long as it says so.
 -->
 <script lang="ts">
 	import Glyph from '#lib/dial/Glyph.svelte';
+	import { reduced } from '#lib/motion/reduced.ts';
 	import { perform, reason, stage, type Said } from './acts.svelte.ts';
 
 	let {
@@ -49,7 +51,12 @@
 	let hinting: ReturnType<typeof setTimeout> | undefined;
 
 	const is = $derived(stage(act));
-	const face = $derived(is === 'idle' && hint && !holding ? 'hint' : is);
+	/** a list may hold dozens of these, of which hardly any is ever pressed */
+	let used = $state(false);
+	$effect.pre(() => {
+		if (is !== 'idle') used = true;
+	});
+	const face = $derived(is === 'idle' && (holding ? reduced() : hint) ? 'hint' : is);
 
 	const why = $derived(here ? reason(act) : '');
 
@@ -120,20 +127,27 @@
 	});
 </script>
 
+{#snippet offers()}
+	<span class:on={face === 'idle'}>{hold && touch ? `hold to ${label}` : label}</span>
+	{#if hold}<span class:on={face === 'hint'} aria-hidden={face !== 'hint'}>keep holding</span>{/if}
+{/snippet}
 {#snippet faces()}
 	<span class="faces">
-		<span class:on={face === 'idle'}>{hold && touch ? `hold to ${label}` : label}</span>
-		{#if hold}<span class:on={face === 'hint'} aria-hidden={face !== 'hint'}>
-				keep holding
-			</span>{/if}
+		{@render offers()}
 		<span class:on={face === 'pending'} aria-hidden={face !== 'pending'}>
-			<i class="turn"><Glyph state="running" share={0.3} size={15} /></i>{pending}
+			<i class="turn">
+				{#if used}<Glyph state="running" share={0.3} size={15} />{/if}
+			</i>{pending}
 		</span>
 		<span class:on={face === 'done'} aria-hidden={face !== 'done'}>
-			<Glyph state="done" size={15} />{done}
+			<i>
+				{#if used}<Glyph state="done" size={15} />{/if}
+			</i>{done}
 		</span>
 		<span class:on={face === 'failed'} aria-hidden={face !== 'failed'}>
-			<Glyph state="failed" size={15} />failed
+			<i>
+				{#if used}<Glyph state="failed" size={15} />{/if}
+			</i>failed
 		</span>
 	</span>
 {/snippet}
@@ -160,7 +174,7 @@
 	oncontextmenu={(e) => hold && e.preventDefault()}
 >
 	{@render faces()}
-	{#if hold}<span class="fill" aria-hidden="true">{@render faces()}</span>{/if}
+	{#if hold}<span class="fill faces" aria-hidden="true">{@render offers()}</span>{/if}
 </button>
 {#if hold}<span id="{id}-how" hidden>hold it down, or press it twice</span>{/if}
 
@@ -206,8 +220,12 @@
 		color: inherit;
 	}
 
-	.turn {
+	i {
 		display: flex;
+		width: 15px;
+	}
+
+	.turn {
 		animation: turn 1s linear infinite;
 	}
 
@@ -218,8 +236,6 @@
 	.fill {
 		position: absolute;
 		inset: 0;
-		display: grid;
-		place-items: center;
 		background: var(--bad);
 		color: var(--on-tint);
 		clip-path: inset(0 100% 0 0);
@@ -234,13 +250,6 @@
 	@keyframes turn {
 		to {
 			transform: rotate(360deg);
-		}
-	}
-
-	/* holding still has to be seen to work */
-	@media (prefers-reduced-motion: reduce) {
-		.holding .fill {
-			transition: clip-path 900ms steps(4) !important;
 		}
 	}
 </style>

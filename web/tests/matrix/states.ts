@@ -331,7 +331,7 @@ export const STATES: State[] = [
 	}),
 	machine('pending boot', 'oracle-2', 10),
 	machine('reboot required', 'oracle-1', 10),
-	machine('every generation', 'lab', 10, {
+	machine('older generations', 'lab', 10, {
 		steps: [{ click: 'button:has-text("generations")' }, { scroll: 1e5 }]
 	}),
 	machine('unknown', 'nowhere', 10),
@@ -379,7 +379,8 @@ export const STATES: State[] = [
 	sheet('not sent', [
 		{ net: { url: CONTROL, status: 503, body: 'no machine answers' } },
 		{ click: 'dialog footer .btn' },
-		{ wait: 300 }
+		// until the button offers it again
+		{ wait: 3500 }
 	]),
 	{
 		screen: 'orders',
@@ -389,7 +390,8 @@ export const STATES: State[] = [
 		steps: [
 			{ scroll: 1e5 },
 			{ hold: '[data-act="reboot oracle-1"]', ms: 1000 },
-			{ wait: 300 },
+			// until its note has gone
+			{ wait: 4500 },
 			{ scroll: 0 }
 		]
 	},

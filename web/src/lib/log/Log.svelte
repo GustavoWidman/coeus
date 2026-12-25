@@ -348,6 +348,11 @@
 		animation: beat 2s ease-in-out infinite;
 	}
 
+	/* unseen under a dialog, it would have the page styled again for each blink of a caret there */
+	:global(html:has(dialog[open])) .beat {
+		animation: none;
+	}
+
 	@keyframes beat {
 		50% {
 			opacity: 0.3;
