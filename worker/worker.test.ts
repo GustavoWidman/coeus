@@ -48,7 +48,7 @@ async function expectPage(res: Response) {
 	expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8');
 	expect(res.headers.get('content-security-policy')).toStartWith("default-src 'none'");
 	const html = await res.text();
-	expect(html).toContain('<h1>No coeus host answered</h1>');
+	expect(html).toContain('<h1>No machine answers</h1>');
 	return html;
 }
 
@@ -226,14 +226,10 @@ describe('the page', () => {
 
 	test('it lists the hosts it was built for', async () => {
 		const { html } = await page();
-		const hosts = [...html.matchAll(/<li><i class="dot"><\/i><span>([^<]+)<\/span>/g)].map(
-			(m) => m[1]
-		);
-		expect(hosts).toEqual(built);
-		expect(html).toContain(`<span class="v">${built.length}</span>`);
+		expect(html).toContain(`served by <span>${built.join(', ')}</span>`);
 	});
 
 	test('the module has no placeholder left', () => {
-		expect(source).not.toMatch(/__PAGE__|__CSP__|@(?:style|script|icon|count|hosts)@/);
+		expect(source).not.toMatch(/__PAGE__|__CSP__|@(?:style|script|icon|hosts)@/);
 	});
 });

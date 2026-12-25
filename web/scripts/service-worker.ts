@@ -16,7 +16,7 @@ const sha256 = (text: string) => `'sha256-${createHash('sha256').update(text).di
 
 /**
  * The offline page without a host list: the build cannot know which hosts serve it, so the
- * page's stylesheet hides the empty list. Its policy goes in a meta, as nothing sends it.
+ * page's stylesheet hides the empty line. Its policy goes in a meta, as nothing sends it.
  */
 export function offlinePage(): string {
 	const style = read(join(WEB, 'src/lib/ui/tokens.css')) + read(join(WORKER, 'offline.css'));
@@ -42,11 +42,10 @@ export function offlinePage(): string {
 		'@style@': `<style>${style}</style>`,
 		'@script@': `<script>${script}</script>`,
 		'@icon@': icon,
-		'@count@': '0',
 		'@hosts@': ''
 	};
 	return read(join(WORKER, 'offline.html'))
-		.replace(/@(?:style|script|icon|count|hosts)@/g, (k) => fill[k])
+		.replace(/@(?:style|script|icon|hosts)@/g, (k) => fill[k])
 		.replace(
 			'<meta charset="utf-8" />',
 			`<meta charset="utf-8" />\n\t\t<meta http-equiv="Content-Security-Policy" content="${csp}" />`

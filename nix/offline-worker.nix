@@ -8,7 +8,6 @@ let
     concatStringsSep
     convertHash
     hashString
-    length
     map
     match
     readFile
@@ -20,7 +19,7 @@ let
   host =
     name:
     if match "[a-z0-9]([a-z0-9-]*[a-z0-9])?" name != null then
-      "<li><i class=\"dot\"></i><span>${name}</span><span>no connector</span></li>"
+      name
     else
       throw "offlineWorker: `${name}` is not a host name";
 
@@ -57,13 +56,12 @@ let
 
   page =
     replaceStrings
-      [ "@style@" "@script@" "@icon@" "@count@" "@hosts@" ]
+      [ "@style@" "@script@" "@icon@" "@hosts@" ]
       [
         "<style>${style}</style>"
         "<script>${script}</script>"
         icon
-        (toString (length hosts))
-        (concatStringsSep "" (map host hosts))
+        (concatStringsSep ", " (map host hosts))
       ]
       (readFile ../worker/offline.html);
 in
