@@ -13,9 +13,9 @@ use tower::ServiceExt;
 
 use super::session::Browser;
 use crate::{
-    client::{FleetEvent, Link},
+    client::{Fleet, FleetEvent, Link, Tailnet, Targets},
     common::model::{Hostname, MachineView, Timestamp},
-    config::{ClientSettings, Key},
+    config::{ClientSettings, HostEntry, Key},
     web::{
         fleet::Input,
         push::Push,
@@ -48,14 +48,10 @@ pub fn start(
     web_dir: Option<std::path::PathBuf>,
     push: Option<Push>,
 ) -> Site {
-    let settings = ClientSettings::default();
-    let names: Vec<String> = hosts.iter().map(|name| (*name).to_owned()).collect();
-    let targets = crate::client::Targets::select(&names, &settings).unwrap();
-    // never fed: the test hands the aggregator what the machines say
-    let fleet = crate::client::Fleet::new(settings, Key::generate(), targets);
+    let source = nowhere(hosts);
     Site::start(
-        fleet.hosts().to_vec(),
-        Source::Live(fleet),
+        source.hosts(),
+        source,
         Settings {
             web_dir,
             served_by: "lab".parse().unwrap(),
@@ -64,6 +60,25 @@ pub fn start(
             control: false,
         },
     )
+}
+
+/// a fleet no machine of which answers, or is looked for: a test hands the
+/// aggregator what the machines say
+pub fn nowhere(hosts: &[&str]) -> Source {
+    let mut settings = ClientSettings::default();
+    for name in hosts {
+        // the discard port, where nothing listens
+        let entry = HostEntry {
+            address: Some("127.0.0.1".into()),
+            port: Some(9),
+            tags: Vec::new(),
+        };
+        settings.hosts.insert(name.parse().unwrap(), entry);
+    }
+    let names: Vec<String> = hosts.iter().map(|name| (*name).to_owned()).collect();
+    let targets = Targets::select(&names, &settings).unwrap();
+    let fleet = Fleet::new(settings, Key::generate(), targets).seeing(Tailnet::default());
+    Source::Live(fleet)
 }
 
 pub async fn view(inputs: &Inputs, at: i64, view: MachineView) {

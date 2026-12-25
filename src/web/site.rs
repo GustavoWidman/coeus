@@ -95,7 +95,7 @@ impl Site {
         let aggregator = Aggregator::new(&hosts, jobs.clone());
         let (published, fleet) = watch::channel(Arc::new(aggregator.state().clone()));
         let (inputs, received) = mpsc::channel(256);
-        tokio::spawn(aggregator.run(received, published));
+        tokio::spawn(aggregator.run(source.clone(), received, published));
         tokio::spawn(jobs.clone().follow(fleet.clone(), inputs.clone()));
 
         let app = Arc::new(App {

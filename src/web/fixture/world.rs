@@ -11,10 +11,10 @@ use super::{
     story::{HISTORY, MACHINES, PACKAGES, diffs, printed},
 };
 use crate::common::model::{
-    Action, ClosureDiff, CommitSha, DaemonState, Failure, FdaStatus, Follow, HostInfo, Hostname,
-    JobEvent, JobId, JobState, JobSummary, JobView, MachineView, OrderId, Origin, Outcome,
-    PackageChange, Phase, Pinned, Platform, Progress, Source, StorePath, SystemInfo, Tally,
-    Timestamp,
+    Action, ClosureDiff, CommitSha, DaemonState, Failure, FdaStatus, Follow, Generation, HostInfo,
+    Hostname, JobEvent, JobId, JobState, JobSummary, JobView, MachineView, OrderId, Origin,
+    Outcome, PackageChange, Phase, Pinned, Platform, Progress, Source, StorePath, SystemInfo,
+    Tally, Timestamp,
 };
 
 /// the simulation advances in steps this long, in milliseconds
@@ -242,7 +242,7 @@ struct Machine {
     /// the running job, or the next one while its runner starts
     job: Option<Job>,
     next: Option<Job>,
-    /// newest first
+    /// the jobs it finished, newest first
     recent: Vec<Job>,
 }
 
@@ -438,7 +438,7 @@ impl World {
             world.machines.push(machine);
         }
         for past in history() {
-            let job = world.history(&past, ago(past.ago));
+            let job = world.ran(&past, ago(past.ago));
             world.machines[past.host].recent.push(job);
         }
         world.align(ago(6.7), ago(4.6));
@@ -448,7 +448,7 @@ impl World {
 
     /// a finished job and its log, which a seeded generator of its own
     /// writes, so history never moves the fleet's generator
-    fn history(&self, past: &Past, finished: i64) -> Job {
+    fn ran(&self, past: &Past, finished: i64) -> Job {
         let host = past.host;
         let started = finished - (past.took * SECOND) as i64;
         let origin = origin(past.origin);
@@ -922,7 +922,6 @@ impl World {
         let follow = job.summary.origin == Origin::Follow;
         let machine = &mut self.machines[host];
         machine.recent.insert(0, job);
-        machine.recent.truncate(MachineView::RECENT);
         machine.job = machine.next.take().map(|mut next| {
             next.wait = 1.6;
             next
@@ -1063,9 +1062,32 @@ impl World {
             recent: machine
                 .recent
                 .iter()
+                .take(MachineView::RECENT)
                 .map(|job| job.summary.clone())
                 .collect(),
         }
+    }
+
+    /// the newest `limit` jobs `host` remembers
+    pub fn history(&self, host: usize, limit: usize) -> Vec<JobSummary> {
+        let machine = &self.machines[host];
+        let live = machine.next.iter().chain(&machine.job);
+        live.chain(&machine.recent)
+            .map(|job| job.summary.clone())
+            .take(limit)
+            .collect()
+    }
+
+    /// `host`'s only generation
+    pub fn generations(&self, host: usize) -> Vec<Generation> {
+        let machine = &self.machines[host];
+        vec![Generation {
+            number: machine.generation,
+            toplevel: machine.current.clone(),
+            created_at: Timestamp(self.base),
+            current: true,
+            booted: true,
+        }]
     }
 
     /// job `id` of `host`, wherever it sits, and its log

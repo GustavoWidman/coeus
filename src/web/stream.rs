@@ -16,7 +16,7 @@ use tokio::{
 
 use super::{
     fleet::FleetState,
-    view::{FleetEvent, SCHEMA, Snapshot, Viewer},
+    view::{DeploymentView, FleetEvent, SCHEMA, Snapshot, Viewer},
 };
 use crate::common::model::{Hostname, Timestamp};
 
@@ -187,7 +187,7 @@ impl Delivery {
                 changes.push((
                     card.rev,
                     FleetEvent::Machine {
-                        machine: Box::new(card.value.clone()),
+                        machine: Box::new((*card.value).clone()),
                     },
                 ));
             }
@@ -215,7 +215,7 @@ impl Delivery {
             if deployment.rev > self.sent {
                 let event = match &deployment.value {
                     Some(deployment) => FleetEvent::Deployment {
-                        deployment: deployment.clone(),
+                        deployment: (**deployment).clone(),
                     },
                     None => FleetEvent::DeploymentRemoved {
                         order: order.clone(),
@@ -231,7 +231,7 @@ impl Delivery {
             }
         }
         if state.commits.rev > self.sent {
-            let commits = state.commits.value.clone();
+            let commits = state.commits.value.list().to_vec();
             changes.push((state.commits.rev, FleetEvent::Commits { commits }));
         }
         changes.sort_unstable_by_key(|(rev, _)| *rev);
@@ -271,9 +271,14 @@ fn snapshot(state: &FleetState, masthead: &Masthead) -> Snapshot {
     let mut deployments: Vec<_> = state
         .deployments
         .values()
-        .filter_map(|deployment| deployment.value.clone())
+        .filter_map(|deployment| deployment.value.as_deref().cloned())
         .collect();
-    deployments.sort_by_key(|deployment| std::cmp::Reverse(deployment.ordered_at));
+    // as [super::history::Past::orders] sorts them, so a page of older ones
+    // goes on where these end
+    deployments.sort_by(|one, other| {
+        let place = |deployment: &DeploymentView| (deployment.ordered_at, deployment.order.clone());
+        place(other).cmp(&place(one))
+    });
 
     Snapshot {
         schema: SCHEMA,
@@ -283,7 +288,7 @@ fn snapshot(state: &FleetState, masthead: &Masthead) -> Snapshot {
         machines: state
             .machines
             .iter()
-            .map(|card| card.value.clone())
+            .map(|card| (*card.value).clone())
             .collect(),
         progress: state
             .progress
@@ -296,7 +301,7 @@ fn snapshot(state: &FleetState, masthead: &Masthead) -> Snapshot {
             .map(|vitals| vitals.value.clone())
             .collect(),
         deployments,
-        commits: state.commits.value.clone(),
+        commits: state.commits.value.list().to_vec(),
     }
 }
 

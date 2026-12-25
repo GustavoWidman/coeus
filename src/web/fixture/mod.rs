@@ -38,7 +38,7 @@ use super::{
 };
 use crate::{
     client::{AttachmentEvent, FleetEvent, Link, Offline, Unreach},
-    common::model::{Hostname, JobState, MachineView, Timestamp},
+    common::model::{Generation, Hostname, JobState, JobSummary, MachineView, Timestamp},
     config::Key,
 };
 
@@ -237,16 +237,13 @@ impl Fixture {
             let mut clock = self.clock.lock().unwrap();
             let at = to(&mut clock);
             let rewound = clock.move_to(at);
-            (rewound, clock.tell(), clock.status())
+            (rewound, clock.tell(rewound), clock.status())
         };
         if rewound && let Some(jobs) = self.jobs.get() {
             jobs.forget();
         }
         if let Some(sender) = self.inputs.get() {
-            let read = rewound.then_some(Input::Read);
-            for input in inputs.into_iter().chain(read) {
-                let _ = sender.send(input).await;
-            }
+            let _ = sender.send(Input::Together(inputs)).await;
             // a seek answers once browsers would see the moment it moved to
             let (settled, published) = tokio::sync::oneshot::channel();
             if sender.send(Input::Settled(settled)).await.is_ok() {
@@ -257,12 +254,23 @@ impl Fixture {
         status
     }
 
+    /// the newest `limit` jobs `host` remembers, as its daemon answers
+    pub fn history(&self, host: &Hostname, limit: u32) -> Result<Vec<JobSummary>> {
+        let at = place(host)?;
+        let clock = self.clock.lock().unwrap();
+        Ok(clock.world.history(at, limit as usize))
+    }
+
+    /// `host`'s generations, newest first
+    pub fn generations(&self, host: &Hostname) -> Result<Vec<Generation>> {
+        let at = place(host)?;
+        let clock = self.clock.lock().unwrap();
+        Ok(clock.world.generations(at))
+    }
+
     /// job `job`'s log on `host` from offset `from`
     pub fn attach(self: &Arc<Self>, host: &Hostname, job: u64, from: u64) -> Result<Feed> {
-        let at = HOSTS
-            .iter()
-            .position(|name| *name == host.as_str())
-            .ok_or_else(|| eyre!("{host} is not in the fixture"))?;
+        let at = place(host)?;
         if self.clock.lock().unwrap().world.job(at, job).is_none() {
             return Err(eyre!("{host} knows no job {job}"));
         }
@@ -301,6 +309,14 @@ impl Fixture {
     }
 }
 
+/// `host`'s place in the inventory
+fn place(host: &Hostname) -> Result<usize> {
+    HOSTS
+        .iter()
+        .position(|name| *name == host.as_str())
+        .ok_or_else(|| eyre!("{host} is not in the fixture"))
+}
+
 impl Clock {
     /// whether the world started over to get there
     fn move_to(&mut self, at: f64) -> bool {
@@ -320,11 +336,19 @@ impl Clock {
         rewound
     }
 
-    /// what the machines say that they did not say before
-    fn tell(&mut self) -> Vec<Input> {
+    /// what the machines say that they did not say before, or everything
+    /// again after the world started over
+    fn tell(&mut self, rewound: bool) -> Vec<Input> {
         let now = self.world.now;
         let mut inputs = Vec::new();
         let hosts: Vec<Hostname> = self.world.hosts().cloned().collect();
+        if rewound {
+            self.told.fill(None);
+            let histories = (0..hosts.len()).map(|at| self.world.history(at, usize::MAX));
+            inputs.push(Input::Rewound(
+                hosts.iter().cloned().zip(histories).collect(),
+            ));
+        }
         for (at, host) in hosts.into_iter().enumerate() {
             let (reachable, seen) = self.world.reachable(at);
             let view = self.world.view(at);

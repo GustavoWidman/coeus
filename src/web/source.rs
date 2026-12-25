@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use eyre::{Result, eyre};
 use tokio::sync::mpsc;
@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     client::{Attachment, AttachmentEvent, Fleet},
-    common::model::{Hostname, JobId, JobSelector, Timestamp},
+    common::model::{Generation, Hostname, JobId, JobSelector, JobSummary, Timestamp},
 };
 
 /// where the fleet's views and job logs come from
@@ -72,6 +72,45 @@ impl Source {
             Self::Fixture(fixture) => Ok(Feed::Fixture(fixture.attach(host, job, from)?)),
         }
     }
+
+    /// up to `limit` of the jobs `host` remembers, newest first. a daemon
+    /// hangs up over an answer too long for one packet, which a few hundred
+    /// jobs make, so it is asked for ever fewer until they fit
+    pub async fn history(&self, host: &Hostname, limit: u32) -> Result<Vec<JobSummary>> {
+        const LEAST: u32 = 8;
+        match self {
+            Self::Live(fleet) => {
+                let mut limit = limit;
+                loop {
+                    let mut client = fleet.connect(host).await?;
+                    match within(async { Ok(client.history(limit).await) }).await? {
+                        Err(_) if limit > LEAST => limit = (limit * 2 / 3).max(LEAST),
+                        answer => return answer,
+                    }
+                }
+            }
+            Self::Fixture(fixture) => fixture.history(host, limit),
+        }
+    }
+
+    /// the generations of `host`'s system profile, newest first
+    pub async fn generations(&self, host: &Hostname) -> Result<Vec<Generation>> {
+        match self {
+            Self::Live(fleet) => {
+                let mut client = fleet.connect(host).await?;
+                within(client.generations()).await
+            }
+            Self::Fixture(fixture) => fixture.generations(host),
+        }
+    }
+}
+
+/// what a machine answers, unless it takes too long
+async fn within<T>(answer: impl Future<Output = Result<T>>) -> Result<T> {
+    const PATIENCE: Duration = Duration::from_secs(10);
+    tokio::time::timeout(PATIENCE, answer)
+        .await
+        .map_err(|_| eyre!("no answer within {PATIENCE:?}"))?
 }
 
 impl Feed {

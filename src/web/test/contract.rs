@@ -9,8 +9,8 @@ use std::collections::BTreeSet;
 use serde_json::Value;
 
 use super::{
-    NOW, ORDERED, RELEASE, SHA, card, catch_up, following, git, host, job, machine, release,
-    running,
+    NOW, ORDERED, RELEASE, SHA, card, catch_up, deployments, following, git, host, job, machine,
+    release, running,
     session::Browser,
     signin, succeeded,
     typescript::{literals, names, typescript},
@@ -553,7 +553,8 @@ fn endings(deployment: &DeploymentView) -> DeploymentView {
 /// one example of every message, as the server serializes it
 fn contract() -> String {
     let (cards, progress) = fleet();
-    let mut deployments = derive::deployments(&cards, NOW);
+    // the orders before these would show nothing they do not
+    let mut deployments = deployments(&cards)[..2].to_vec();
     // altar finished, so its closure diff was read
     deployments[0].rows[2].job.as_mut().unwrap().diff = Some(DiffSummary::from(&diff()));
     deployments[0].commits = vec![RELEASE.into()];
