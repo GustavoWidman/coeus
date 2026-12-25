@@ -3,7 +3,7 @@
  * headers like any other: the session, its proof, and `Last-Event-ID`. The stream closes while
  * the page is hidden, where iOS would suspend it anyway.
  */
-import { ParseError, parseFleetEvent } from '#lib/wire/parse.ts';
+import { Outdated, ParseError, parseFleetEvent } from '#lib/wire/parse.ts';
 import type { Link } from './fleet.svelte.ts';
 import type { FleetEvent } from '#lib/wire/types.ts';
 
@@ -58,6 +58,8 @@ export interface Listener {
 	sign(path: string): Promise<Record<string, string>>;
 	/** the session was refused or has ended; resolves once there is another */
 	refused(): Promise<void>;
+	/** the server speaks another version of the stream than this build */
+	outdated(): void;
 }
 
 export function connect(url: string, on: Listener) {
@@ -97,6 +99,7 @@ export function connect(url: string, on: Listener) {
 					else events.push(e);
 				} catch (e) {
 					if (!(e instanceof ParseError)) throw e;
+					if (e instanceof Outdated) on.outdated();
 					console.warn(`coeus: dropped a stream message: ${e.message}`);
 				}
 				if (m.id !== null) cursor = m.id;
