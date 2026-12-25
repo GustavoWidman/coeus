@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { read, TYPICAL } from '#lib/derive/job.ts';
 import { finished, job, phases, T } from '#lib/test/cards.ts';
-import { along, marks, round, segments } from './axis.ts';
+import { along, marks, reach, round, segments } from './axis.ts';
 
 const s = 1_000;
 
@@ -16,6 +16,16 @@ test('marks are few, even, and clear of the end', () => {
 	);
 	expect(marks({ from: 7, to: 7 + 540 * s }, 5).map((t) => t / 60_000)).toEqual([0, 2, 4, 6, 8]);
 	expect(round(501 * s)).toBe(600 * s);
+});
+
+test('an axis grows by whole steps while a job runs, and fits it once it is over', () => {
+	const length = reach();
+	expect(length(500 * s, true)).toBe(600 * s);
+	expect(length(580 * s, true)).toBe(600 * s);
+	// an estimate that shrinks does not pull the end back
+	expect(length(420 * s, true)).toBe(600 * s);
+	expect(length(700 * s, true)).toBe(720 * s);
+	expect(length(400 * s, false)).toBe(408 * s);
 });
 
 describe('segments', () => {

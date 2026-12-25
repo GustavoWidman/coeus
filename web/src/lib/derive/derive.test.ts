@@ -12,7 +12,14 @@ import {
 	state as machine,
 	T
 } from '#lib/test/cards.ts';
-import type { DeploymentView, JobStateView, MachineCard, OutcomeView } from '#lib/wire/types.ts';
+import type {
+	BuildSpan,
+	DeploymentView,
+	JobStateView,
+	MachineCard,
+	OutcomeView
+} from '#lib/wire/types.ts';
+import { telling } from './builds.ts';
 import { foremost, result, standing, story, type Find } from './deployment.ts';
 import { course, doing, eta, overall, read, stateOf, TYPICAL, usual, went } from './job.ts';
 import { behind, broken, status } from './machine.ts';
@@ -238,4 +245,22 @@ test('a source is called by its commit, its tree or its number', () => {
 	const tree = { kind: 'snapshot', label: 'altar:~/nix-config', nar_hash: '' } as const;
 	expect(title(tree, commits)).toBe('nix-config (working tree)');
 	expect(kind('switch', { kind: 'generation', number: 4 })).toBe('rollback');
+});
+
+test('of many builds, what failed comes first, then what runs, then what took longest', () => {
+	const build = (name: string, state: BuildSpan['state'], took: number | null): BuildSpan => ({
+		name,
+		state,
+		started_at: T,
+		ended_at: took === null ? null : T + took * s,
+		line: 0
+	});
+	const builds = [
+		build('dbus', 'built', 1),
+		build('linux', 'built', 900),
+		build('hugo', 'running', null),
+		build('zfs', 'failed', 3)
+	];
+	expect(telling(builds, T + 60 * s).map((b) => b.name)).toEqual(['zfs', 'hugo', 'linux', 'dbus']);
+	expect(builds[0].name).toBe('dbus');
 });
