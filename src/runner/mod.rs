@@ -21,6 +21,7 @@ use eyre::Result;
 
 use crate::platform::darwin;
 
+pub(crate) use activation::is_up_to_date;
 pub use flake::Recipe;
 pub use nix::{CLEAN_SUBSTITUTERS, CLEAN_TRUSTED_PUBLIC_KEYS};
 

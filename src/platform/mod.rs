@@ -13,4 +13,5 @@ mod test;
 
 pub use launcher::{Launcher, Plist, Task, systemd_run_args};
 pub use machine::Machine;
+pub(crate) use system::running;
 pub use system::{SystemFacts, SystemRoot};

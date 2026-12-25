@@ -13,7 +13,7 @@ use crate::{
         StorePath, Timestamp,
     },
     config::PushSettings,
-    engine::{SystemFacts, actor::deployed},
+    engine::{SystemFacts, follow::deployed},
     testing::{
         Harness, TOPLEVEL,
         push::{Seen, entry, fake_push_service, settings},

@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     Host, SystemFacts,
-    follow::{Deployed, Follower},
+    follow::{Follower, deployed},
     lane::Lane,
     lookout::Ask,
     notify::Notifier,
@@ -660,33 +660,6 @@ impl<H: Host> Actor<H> {
             changed
         });
     }
-}
-
-/// the newest job that left the machine running what it runs now, or the
-/// last switch when someone switched it outside coeus. a boot counts once
-/// the machine rebooted into its system.
-pub(super) fn deployed<'a>(
-    recent: &'a VecDeque<JobSummary>,
-    facts: &SystemFacts,
-) -> Option<Deployed<'a>> {
-    let by_coeus = recent
-        .iter()
-        .filter(|job| {
-            (job.action.activates() || job.action == Action::Boot) && job.toplevel.is_some()
-        })
-        .find(|job| {
-            job.toplevel == facts.current
-                && matches!(
-                    job.state,
-                    JobState::Finished(Outcome::Succeeded | Outcome::UpToDate)
-                )
-        })
-        .map(|job| Deployed {
-            source: Some(&job.source),
-            at: job.finished_at.unwrap_or(job.ordered_at),
-        });
-
-    by_coeus.or_else(|| facts.switched_at.map(|at| Deployed { source: None, at }))
 }
 
 fn system_info(facts: &SystemFacts, checked_at: Timestamp, fda: FdaStatus) -> SystemInfo {
