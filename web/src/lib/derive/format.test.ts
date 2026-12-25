@@ -1,54 +1,58 @@
 import { describe, expect, test } from 'vitest';
-import { state, T } from '#lib/test/cards.ts';
-import { ago, clk, delta, dur, hms, origin, plat, source } from './format.ts';
+import { ago, amount, clock, day, delta, names, share, span } from './format.ts';
 
-describe('format', () => {
+const T = new Date(2026, 11, 25, 16, 7).getTime();
+const min = 60_000;
+const h = 60 * min;
+
+test.each([
+	[0, '0:00'],
+	[38_400, '0:38'],
+	[501_000, '8:21'],
+	[3_849_000, '1:04:09'],
+	[-5, '0:00']
+])('clock %d', (ms, want) => expect(clock(ms)).toBe(want));
+
+test.each([
+	[1_000, '1 second'],
+	[40_000, '40 seconds'],
+	[3 * min, '3 min'],
+	[11 * h, '11 h'],
+	[60 * 24 * h, '60 days']
+])('span %d', (ms, want) => expect(span(ms)).toBe(want));
+
+describe('ago', () => {
 	test.each([
-		[2_000, 'now'],
-		[12_000, '12s ago'],
-		[3 * 60_000, '3m ago'],
-		[2 * 3_600_000 + 59 * 60_000, '2h ago'],
-		[4 * 86_400_000, '4d ago'],
-		[-5_000, 'now']
-	])('ago %i ms is %s', (d, want) => {
-		expect(ago(T - d, T)).toBe(want);
-	});
-
-	test('durations and clocks', () => {
-		expect(dur(38_400)).toBe('38s');
-		expect(dur(252_000)).toBe('4m 12s');
-		expect(dur(3_900_000)).toBe('1h 05m');
-		expect(clk(272_900)).toBe('4:32');
-		expect(clk(-1)).toBe('0:00');
-		expect(hms(Date.UTC(2026, 10, 17, 21, 5, 30))).toMatch(/^\d\d:05:30$/);
-	});
-
-	test('sources, origins and platforms', () => {
-		expect(source({ kind: 'git', rev: '2cbe6da7e56b', git_ref: 'main' })).toBe('main@2cbe6da');
-		expect(source({ kind: 'git', rev: '2cbe6da7e56b', git_ref: null })).toBe('2cbe6da');
-		expect(source({ kind: 'snapshot', label: '3f9a1c0', nar_hash: '' })).toBe('snapshot 3f9a1c0');
-		expect(source({ kind: 'generation', number: 1361 })).toBe('generation 1361');
-		expect(
-			origin({
-				kind: 'github',
-				repository: 'o/nix',
-				workflow: 'deploy',
-				run_id: 1184,
-				attempt: 1,
-				url: ''
-			})
-		).toBe('actions · deploy #1184');
-		expect(origin({ kind: 'user', user: 'gustavo', host: 'altar' })).toBe('gustavo@altar');
-		expect(origin({ kind: 'follow' })).toBe('catch-up');
-		expect(plat(state())).toBe('nixos · x86_64');
-		expect(plat(state({ platform: 'darwin', system: 'aarch64-darwin' }))).toBe('darwin · arm64');
-	});
+		[10_000, 'just now'],
+		[-10_000, 'just now'],
+		[4 * min, '4 min ago'],
+		[22 * h, '22 h ago'],
+		[5 * 24 * h, '5 days ago'],
+		[10 * 24 * h, '15 december']
+	])('%d before now', (d, want) => expect(ago(T - d, T)).toBe(want));
 });
 
-describe('delta', () => {
-	test.each([
-		[4_215_273, '+4.0'],
-		[-50_541_363, '−48.2'],
-		[0, '±0.0']
-	])('%d bytes reads %s', (bytes, want) => expect(delta(bytes)).toBe(want));
+test('days are told by the calendar, not by hours passed', () => {
+	expect(day(T - 16 * h, T)).toBe('today');
+	expect(day(T - 17 * h, T)).toBe('yesterday');
+	expect(day(T - 2 * 24 * h, T)).toBe('wednesday 23 december');
+});
+
+test('sizes carry a sign, a unit that fits, and no sign when nothing changed', () => {
+	expect(delta(6.1 * 2 ** 20)).toBe('+6.1 MiB');
+	expect(delta(-1.25 * 2 ** 30)).toBe('−1.3 GiB');
+	expect(delta(300)).toBe('0.0 MiB');
+	expect(amount(402 * 2 ** 20)).toBe('402 MiB');
+});
+
+test('a reading shares its whole’s unit', () => {
+	expect(share(88e9, 128e9)).toEqual(['88', 'of 128 GB']);
+	expect(share(2.91e12, 3.7e12)).toEqual(['2.9', 'of 3.7 TB']);
+	expect(share(7.4e9, 16e9)).toEqual(['7.4', 'of 16 GB']);
+});
+
+test('names read as a sentence does', () => {
+	expect(names([])).toBe('');
+	expect(names(['lab'])).toBe('lab');
+	expect(names(['lab', 'altar', 'mini'])).toBe('lab, altar and mini');
 });

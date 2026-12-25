@@ -1,0 +1,175 @@
+import { describe, expect, test } from 'vitest';
+import {
+	card,
+	commit,
+	deployment,
+	finished,
+	host,
+	job,
+	phases,
+	progress,
+	row,
+	state as machine,
+	T
+} from '#lib/test/cards.ts';
+import type { MachineCard, OutcomeView } from '#lib/wire/types.ts';
+import { result, standing, type Find } from './deployment.ts';
+import { doing, eta, overall, read, state, TYPICAL, usual, went } from './job.ts';
+import { behind, broken, status } from './machine.ts';
+import { kind, title } from './source.ts';
+
+const failed: OutcomeView = { kind: 'failed', phase: 'building', message: 'zfs-kernel failed to build' };
+const s = 1_000;
+
+describe('job', () => {
+	test('usual times are the median of the last good jobs, and typical where they say nothing', () => {
+		const good = (id: number, ...took: number[]) =>
+			finished(id, { kind: 'succeeded' }, T, { phases: phases(T - 9e6, ...took) });
+		const bad = finished(9, failed, T, { phases: phases(T - 9e6, 1, 1, 1, 900) });
+		const got = usual([bad, good(3, 2, 4, 30, 60), good(2, 2, 4, 50, 80), good(1, 2, 4, 40, 300)]);
+		expect(got.building).toBe(80 * s);
+		expect(got.evaluating).toBe(40 * s);
+		expect(got.activating).toBe(TYPICAL.activating);
+	});
+
+	const building = job({ phase_started_at: T - 60 * s });
+
+	test('a build is as far as nix says it is, and needs as long as it has been going', () => {
+		const p = progress({
+			builds: { done: 15, expected: 30, running: 2, failed: 0 },
+			downloads: { done: 10, expected: 20, running: 0, failed: 0 }
+		});
+		const r = read(building, p, TYPICAL, T)!;
+		expect(r.within).toBeCloseTo(0.5);
+		expect(r.left).toBeCloseTo(60 * s + TYPICAL.activating + TYPICAL.verifying);
+		expect(doing(r)).toBe('building 15 of 30');
+		expect(overall(r, TYPICAL)).toBeGreaterThan(0.4);
+	});
+
+	test('without numbers a phase goes by the clock, and never claims to be over', () => {
+		const r = read(building, undefined, { ...TYPICAL, building: 30 * s }, T)!;
+		expect(r.within).toBe(0.95);
+		expect(r.left).toBe(3 * s + TYPICAL.activating + TYPICAL.verifying);
+		expect(doing(r)).toBe('building');
+	});
+
+	test('progress of another job says nothing about this one', () => {
+		expect(read(building, progress({ job: 60 }), TYPICAL, T)!.builds).toBeNull();
+	});
+
+	test.each([
+		[{ kind: 'succeeded' }, 'done', 'done in 1:00'],
+		[{ kind: 'up_to_date' }, 'done', 'nothing to change'],
+		[failed, 'failed', 'failed while building'],
+		[{ ...failed, kind: 'rolled_back', phase: 'verifying' }, 'rolled back', 'rolled back after verifying'],
+		[{ kind: 'superseded', by: 62 }, 'superseded', 'replaced by a newer job'],
+		[{ kind: 'cancelled' }, 'cancelled', 'cancelled']
+	] as [OutcomeView, string, string][])('%o', (outcome, is, line) => {
+		const j = finished(1, outcome, T);
+		expect(state(j)).toBe(is);
+		expect(went(j, T)).toBe(line);
+	});
+
+	test('time left is as coarse as an estimate deserves', () => {
+		expect(eta(200 * s)).toBe('about 3 min left');
+		expect(eta(62 * s)).toBe('about 1 min left');
+		expect(eta(9 * s)).toBe('less than a minute left');
+	});
+});
+
+describe('machine', () => {
+	const follow = { git_ref: 'main', latest: null, paused: false };
+	const deploy = finished(60, failed, T - 60 * s);
+
+	test('a failed preview leaves a machine as fine as it was', () => {
+		const preview = finished(62, failed, T, { action: 'build' });
+		const c = card('lab', { recent: [preview], follow: { ...follow, behind: 0 } });
+		expect(status(c, undefined, T)).toMatchObject({ state: 'done', word: '', line: 'current' });
+		expect(broken(c, T)).toBeNull();
+	});
+
+	test('a failed deploy marks it until it runs what the deploy was to bring', () => {
+		const at = (behind: number | null) =>
+			card('lab', { last_deploy: deploy, follow: { ...follow, behind } });
+		expect(status(at(1), undefined, T)).toMatchObject({
+			state: 'failed',
+			line: 'failed while building'
+		});
+		expect(broken(at(1), T)).toBe(deploy);
+		expect(status(at(0), undefined, T).state).toBe('done');
+	});
+
+	test('a running job comes before how the last one went', () => {
+		const c = card('lab', { running: job(), last_deploy: deploy });
+		const got = status(c, progress(), T);
+		expect(got).toMatchObject({ state: 'running', word: 'building', line: 'building 194 of 388' });
+	});
+
+	test('a machine that is asleep says how far behind it is, or for how long', () => {
+		const link: MachineCard['link'] = {
+			kind: 'unreachable',
+			since: T - 3_600_000,
+			reason: { kind: 'offline', last_seen: T - 11 * 3_600_000 }
+		};
+		const late = card('laptop', { follow: { ...follow, behind: 3 } }, link);
+		expect(status(late, undefined, T)).toMatchObject({ state: 'asleep', line: 'asleep, 3 behind' });
+		expect(status(card('laptop', {}, link), undefined, T).line).toBe('asleep for 11 h');
+	});
+
+	test('on the followed commit it is current even if nobody counted', () => {
+		const rev = '91f0e2a6238c2f455a5265a1111c070585c7553c';
+		const latest = { rev, committed_at: T };
+		expect(behind(machine({ follow: { ...follow, latest, behind: null } }))).toBe(0);
+		expect(behind(machine({ follow: { ...follow, behind: null } }))).toBeNull();
+		expect(behind(machine({ follow: null }))).toBeNull();
+	});
+});
+
+describe('deployment', () => {
+	const run = job({ started_at: T - 100 * s, phase_started_at: T - 60 * s });
+	const find: Find = (name) => ({ card: card(name, { running: run }), progress: progress() });
+
+	test('is running while an ordered machine still has work, whatever failed before', () => {
+		const d = deployment({
+			waves: [
+				{ name: null, hosts: [host('altar')], started_at: T - 300 * s, settled_at: T - 100 * s },
+				{ name: null, hosts: [host('lab')], started_at: T - 100 * s, settled_at: null }
+			],
+			rows: [
+				row('altar', { verdict: 'failed', job: finished(3, failed, T - 100 * s) }),
+				row('lab', { wave: 1, verdict: 'running', job: run }),
+				row('laptop', { wave: null, verdict: 'pending', job: null })
+			]
+		});
+		const got = standing(d, find, T);
+		expect(got).toMatchObject({ state: 'running', live: true, wave: 2 });
+		expect(got.failed.map((r) => r.host)).toEqual(['altar']);
+		expect(got.elapsed).toBe(160 * s);
+		expect(got.running[0].reading.phase).toBe('building');
+		expect(result(d, got)).toBe('running, wave 2 of 2');
+	});
+
+	test('a machine that catches up later does not hold it open', () => {
+		const d = deployment({
+			settled_at: T - 10 * s,
+			rows: [row('lab'), row('laptop', { wave: null, verdict: 'pending', job: null })]
+		});
+		expect(standing(d, find, T)).toMatchObject({ state: 'done', live: false, left: null });
+	});
+
+	test('says how many machines failed', () => {
+		const rows = [row('lab'), row('altar', { verdict: 'failed', job: finished(3, failed, T) })];
+		const d = deployment({ settled_at: T, rows });
+		expect(result(d, standing(d, find, T))).toBe('1 of 2 failed');
+	});
+});
+
+test('a source is called by its commit, its tree or its number', () => {
+	const commits = new Map([['2cbe6da7e5', commit('2cbe6da7e5', 'lab: move the llm router')]]);
+	const git = (rev: string) => ({ kind: 'git', rev, git_ref: 'main' }) as const;
+	expect(title(git('2cbe6da7e5'), commits)).toBe('lab: move the llm router');
+	expect(title(git('91f0e2a623'), commits)).toBe('main 91f0e2a');
+	const tree = { kind: 'snapshot', label: 'altar:~/nix-config', nar_hash: '' } as const;
+	expect(title(tree, commits)).toBe('nix-config (working tree)');
+	expect(kind('switch', { kind: 'generation', number: 4 })).toBe('rollback');
+});
