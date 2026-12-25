@@ -2,6 +2,7 @@
 name = "coeus"
 version = "0.22.2"
 edition = "2024"
+license = "MIT"
 
 [[bin]]
 name = "coeus"
