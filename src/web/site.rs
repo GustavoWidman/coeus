@@ -114,7 +114,7 @@ impl Site {
         let (inputs, received) = mpsc::channel(256);
         tokio::spawn(aggregator.run(source.clone(), received, published));
         tokio::spawn(jobs.clone().follow(fleet.clone(), inputs.clone()));
-        let audience = Audience::new();
+        let audience = Audience::default();
         source.observe(&fleet, &audience, &inputs);
 
         let app = Arc::new(App {

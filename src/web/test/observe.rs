@@ -67,7 +67,7 @@ async fn versioned(version: &str) -> Served {
 async fn a_machine_tells_its_vitals_while_a_browser_watches() {
     let lab = versioned("0.23.0").await;
     let fleet = fleet(&lab);
-    let audience = Audience::new();
+    let audience = Audience::default();
     let (inputs, mut told) = mpsc::channel(8);
     let state = state(&fleet, HEAD);
     tokio::spawn(observe::vitals(fleet, state, audience.clone(), inputs));
@@ -115,7 +115,7 @@ async fn the_commits_behind_a_revision_are_looked_up_once() {
 async fn an_older_daemon_tells_neither() {
     let lab = versioned("0.22.2").await;
     let fleet = fleet(&lab);
-    let audience = Audience::new();
+    let audience = Audience::default();
     let _seat = audience.join();
     let (inputs, mut told) = mpsc::channel(8);
     let state = state(&fleet, HEAD);
