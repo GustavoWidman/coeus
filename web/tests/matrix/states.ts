@@ -56,8 +56,8 @@ export type Rewrite =
 /** Something a person does. A selector is Playwright's, and the first match is meant. */
 export type Step =
 	| { click: string }
-	/** presses for this long, and lets go unless told not to */
-	| { hold: string; ms: number; release?: false }
+	/** presses for this long, and lets go */
+	| { hold: string; ms: number }
 	| { fill: string; text: string }
 	| { select: string; value: string }
 	/** a key, or a chord as `Control+k` */
@@ -372,7 +372,7 @@ export const STATES: State[] = [
 	sheet('another branch', [{ select: 'dialog select', value: '…' }]),
 	sheet('previewing one machine', [
 		{ click: 'dialog fieldset button' },
-		{ click: 'dialog label:has-text("lab")' },
+		{ click: 'dialog fieldset label:has-text("lab")' },
 		{ click: 'dialog >> role=radio[name="preview"]' }
 	]),
 	sheet('sending', [{ net: hold(CONTROL) }, { click: 'dialog footer .btn' }, { wait: 300 }]),
@@ -383,17 +383,15 @@ export const STATES: State[] = [
 	]),
 	{
 		screen: 'orders',
-		name: 'holding a reboot',
+		name: 'rebooting',
 		path: '/machines/oracle-1',
 		t: 10,
-		steps: [{ scroll: 1e5 }, { hold: '[data-act="reboot oracle-1"]', ms: 450, release: false }]
-	},
-	{
-		screen: 'orders',
-		name: 'a tap on what is held',
-		path: '/machines/oracle-1',
-		t: 10,
-		steps: [{ scroll: 1e5 }, { hold: '[data-act="reboot oracle-1"]', ms: 60 }, { wait: 250 }]
+		steps: [
+			{ scroll: 1e5 },
+			{ hold: '[data-act="reboot oracle-1"]', ms: 1000 },
+			{ wait: 300 },
+			{ scroll: 0 }
+		]
 	},
 
 	// settings

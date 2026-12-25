@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { cubicOut } from 'svelte/easing';
 	import { reduced } from '#lib/motion/reduced.ts';
 	import Icon from '#lib/ui/Icon.svelte';
 	import { width } from '#lib/ui/width.svelte.ts';
@@ -27,21 +28,21 @@
 	const FLICK = 0.5;
 
 	let el: HTMLDialogElement;
-	let leaving = false;
 
-	/** it goes back down the way it came */
-	async function leave() {
-		if (leaving) return;
-		leaving = true;
-		if (!reduced()) {
-			const to = width.phone
-				? { transform: 'translateY(100%)' }
-				: { opacity: 0, transform: 'scale(0.98)' };
-			await el
-				.animate([{}, to], { duration: width.phone ? 220 : 130, easing: EASE, fill: 'forwards' })
-				.finished.catch(() => {});
-		}
-		close();
+	/** it goes back the way it came, from wherever a finger left it, whoever puts it away */
+	function leave(_: Element) {
+		if (reduced()) return { duration: 0 };
+		return width.phone
+			? {
+					duration: 220,
+					easing: cubicOut,
+					css: (_: number, gone: number) =>
+						`transform: translateY(calc(${pulled}px + ${gone} * (100% - ${pulled}px)))`
+				}
+			: {
+					duration: 130,
+					css: (t: number, gone: number) => `opacity: ${t}; transform: scale(${1 - gone * 0.02})`
+				};
 	}
 
 	const open = (dialog: HTMLDialogElement) => {
@@ -72,7 +73,7 @@
 		if (!start) return;
 		const speed = pulled / (performance.now() - start.at);
 		start = null;
-		if (pulled > FAR || (pulled > 20 && speed > FLICK)) return void leave();
+		if (pulled > FAR || (pulled > 20 && speed > FLICK)) return close();
 		el.animate([{ transform: `translateY(${pulled}px)` }, { transform: 'none' }], {
 			duration: 200,
 			easing: EASE
@@ -86,13 +87,14 @@
 <dialog
 	aria-label={title}
 	{@attach open}
-	oncancel={(e) => (e.preventDefault(), leave())}
-	onclick={(e) => e.target === el && leave()}
+	oncancel={(e) => (e.preventDefault(), close())}
+	onclick={(e) => e.target === el && close()}
+	out:leave|global
 >
 	<div class="in-it">
 		<header onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
 			<h2 tabindex="-1">{title}</h2>
-			<button class="ib" onclick={leave} aria-label="close"><Icon name="close" /></button>
+			<button class="ib" onclick={() => close()} aria-label="close"><Icon name="close" /></button>
 		</header>
 		<div class="body">{@render children()}</div>
 		{#if foot}<footer>{@render foot()}</footer>{/if}

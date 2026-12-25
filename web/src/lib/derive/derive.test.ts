@@ -145,6 +145,21 @@ describe('machine', () => {
 		expect(status(card('laptop', {}, link), undefined, T).line).toBe('asleep for 11 h');
 	});
 
+	test('a machine told to reboot is rebooting until it had the time to come back', () => {
+		const told = { ...card('lab', { reboot_required: true }), rebooting: T };
+		const gone: MachineCard['link'] = {
+			kind: 'unreachable',
+			since: T + 5 * s,
+			reason: { kind: 'offline', last_seen: T }
+		};
+		const word = (c: Parameters<typeof status>[0], after: number) =>
+			status(c, undefined, T + after * s).word;
+		expect(word(told, 0)).toBe('rebooting');
+		expect(word(told, 60)).toBe('reboot');
+		expect(word({ ...told, link: gone }, 60)).toBe('rebooting');
+		expect(word({ ...told, link: gone }, 600)).toBe('asleep');
+	});
+
 	test('on the followed commit it is current even if nobody counted', () => {
 		const rev = '91f0e2a6238c2f455a5265a1111c070585c7553c';
 		const latest = { rev, committed_at: T };

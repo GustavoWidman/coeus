@@ -2,6 +2,7 @@
  * The fleet as the stream last described it. Every entity arrives whole and replaces the one
  * before it, so each lives in a raw value that changes identity only when the entity does.
  */
+import type { Card } from '#lib/derive/machine.ts';
 import type {
 	CommitView,
 	DeploymentView,
@@ -21,7 +22,7 @@ import type {
 export type Link = 'connecting' | 'live' | 'retrying' | 'down';
 
 export class Fleet {
-	machines = $state.raw<MachineCard[]>([]);
+	machines = $state.raw<Card[]>([]);
 	progress = $state.raw<Partial<Record<Hostname, LiveProgress>>>({});
 	vitals = $state.raw<Partial<Record<Hostname, VitalsView>>>({});
 	deployments = $state.raw<DeploymentView[]>([]);
@@ -83,6 +84,17 @@ export class Fleet {
 		return this.machines.find((m) => m.host === host);
 	}
 
+	/** this device had a machine reboot, which it is said to do until it is back */
+	rebooting(host: Hostname, at: Ms) {
+		this.machines = this.machines.map((m) => (m.host === host ? { ...m, rebooting: at } : m));
+	}
+
+	private read(next: MachineCard): Card {
+		const { link, rebooting } = this.machine(next.host) ?? {};
+		const back = link?.kind !== 'connected' && next.link.kind === 'connected';
+		return rebooting && !back ? { ...next, rebooting } : next;
+	}
+
 	apply(events: FleetEvent[]) {
 		for (const e of events) this.one(e);
 	}
@@ -100,7 +112,7 @@ export class Fleet {
 				this.now = e.now;
 				this.schema = e.schema;
 				this.build = e.build;
-				this.machines = e.machines;
+				this.machines = e.machines.map((m) => this.read(m));
 				this.progress = Object.fromEntries(e.progress.map((p) => [p.host, p]));
 				this.vitals = Object.fromEntries(e.vitals.map((v) => [v.host, v]));
 				this.deployments = e.deployments;
@@ -109,7 +121,7 @@ export class Fleet {
 				this.viewer = e.viewer;
 				return;
 			case 'machine': {
-				const next = e.machine;
+				const next = this.read(e.machine);
 				const i = this.machines.findIndex((m) => m.host === next.host);
 				this.machines = i < 0 ? [...this.machines, next] : this.machines.with(i, next);
 				return;

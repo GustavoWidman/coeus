@@ -14,6 +14,14 @@ import { span } from './format.ts';
 import { doing, overall, phase, read, stateOf, usual, type Reading, type State } from './job.ts';
 import { changes } from './source.ts';
 
+/** a machine, and since when it reboots if this device told it to */
+export type Card = MachineCard & { rebooting?: Ms };
+
+/** a machine still in reach this long after it was told to reboot is back, or never went */
+const GOING = 60_000;
+/** one out of reach for longer than this has more wrong with it than a reboot */
+const COMING = 10 * 60_000;
+
 export interface Status {
 	state: State;
 	/** one word where there is room for one, and none while there is nothing to say */
@@ -55,12 +63,14 @@ const still = (state: State, word: string, line: string, job: JobCard | null = n
 	job
 });
 
-export function status(card: MachineCard, p: LiveProgress | undefined, now: Ms): Status {
-	const { link, state: s } = card;
+export function status(card: Card, p: LiveProgress | undefined, now: Ms): Status {
+	const { link, state: s, rebooting } = card;
 	const late = behind(s);
 	const lag = late ? `${late} behind` : '';
 	const last = s?.last_deploy ?? null;
 
+	if (rebooting && now - rebooting < (link.kind === 'connected' ? GOING : COMING))
+		return still('waiting', 'rebooting', 'rebooting', last);
 	if (link.kind === 'unreachable') {
 		const { reason } = link;
 		if (reason.kind === 'offline') {
