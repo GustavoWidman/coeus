@@ -7,7 +7,7 @@
 	import { ago, clock } from '#lib/derive/format.ts';
 	import { read, stateOf, TYPICAL, usual } from '#lib/derive/job.ts';
 	import { past } from '#lib/derive/machine.ts';
-	import { verdict, type Standing } from '#lib/derive/deployment.ts';
+	import { verdict, worked, type Standing } from '#lib/derive/deployment.ts';
 	import Glyph from '#lib/dial/Glyph.svelte';
 	import { href } from '#lib/nav/routes.ts';
 	import { fleet } from '#lib/stream/fleet.svelte.ts';
@@ -49,7 +49,7 @@
 	const lanes = $derived(
 		d.rows.map((row) => {
 			const { job } = row;
-			const inside = job?.started_at != null && job.started_at < axis.to && row.wave !== null;
+			const inside = worked(job) && job.started_at < axis.to && row.wave !== null;
 			const card = fleet.machine(row.host);
 			const usually = card?.state ? usual(past(card.state)) : TYPICAL;
 			const reading = job && read(job, fleet.progress[row.host], usually, now);
@@ -67,6 +67,7 @@
 	/** a lane with nothing on it says why */
 	function why(row: DeploymentRow): string {
 		const { job, wave } = row;
+		if (row.verdict === 'superseded') return 'a newer order replaced it';
 		if (job && stateOf(job) === 'running') return 'catching up';
 		if (job?.finished_at) return `caught up ${ago(job.finished_at, now)}`;
 		if (wave !== null) return 'waits for its turn';

@@ -2,6 +2,7 @@
 import type {
 	DeploymentRow,
 	DeploymentView,
+	JobCard,
 	LiveProgress,
 	MachineCard,
 	Ms,
@@ -67,9 +68,11 @@ export function standing(d: DeploymentView, find: Find, now: Ms): Standing {
 	running.sort((a, b) => b.reading.left - a.reading.left);
 
 	const open = d.waves.findIndex((w) => w.settled_at === null);
-	const started = Math.min(...ordered.map((r) => r.job?.started_at ?? Infinity), Infinity);
-	const from = Number.isFinite(started) ? started : d.ordered_at;
-	const ended = live ? null : d.settled_at;
+	// an order replaced while it waited is over the moment it starts, hours later perhaps
+	const ran = ordered.flatMap(({ job }) => (worked(job) ? [job] : []));
+	const from = ran.length ? Math.min(...ran.map((j) => j.started_at)) : d.ordered_at;
+	const last = ran.length ? Math.max(...ran.map((j) => j.finished_at ?? 0)) : d.settled_at;
+	const ended = live ? null : last;
 
 	return {
 		state: live ? 'running' : settled(states, failed.length),
@@ -84,6 +87,10 @@ export function standing(d: DeploymentView, find: Find, now: Ms): Standing {
 		slowest: running[0]?.reading ?? null
 	};
 }
+
+/** whether a job had any time to do something in */
+export const worked = (job: JobCard | null): job is JobCard & { started_at: Ms } =>
+	job?.started_at != null && (job.finished_at === null || job.finished_at > job.started_at);
 
 function settled(states: State[], failed: number): State {
 	if (failed) return states.every((s) => s !== 'failed') ? 'rolled back' : 'failed';
@@ -124,5 +131,7 @@ export function story(
 			: s.ordered.length > 1
 				? all
 				: names(s.ordered.map((r) => r.host));
-	return { before: `${s.state} on ${on}${when}, after `, clock: took, after: '' };
+	return s.elapsed
+		? { before: `${s.state} on ${on}${when}, after `, clock: took, after: '' }
+		: { before: `${s.state} on ${on}${when}`, clock: '', after: '' };
 }
