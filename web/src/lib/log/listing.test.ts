@@ -3,8 +3,14 @@ import type { LogLine } from '#lib/wire/types.ts';
 import { Listing, SHOW, type Shape } from './listing.ts';
 import { breaks, rows, shown } from './text.ts';
 
-const line = (text: string, more: Partial<LogLine> = {}): LogLine =>
-	({ at: 0, kind: 'note', text, from: null, detail: false, ...more });
+const line = (text: string, more: Partial<LogLine> = {}): LogLine => ({
+	at: 0,
+	kind: 'note',
+	text,
+	from: null,
+	detail: false,
+	...more
+});
 
 const hash = 'z7h7badbzq9f9hhlir3p0jg67gwyiziq';
 
@@ -33,7 +39,12 @@ describe('text', () => {
 
 	test('marks what a search finds, in any case, across the end of a row', () => {
 		const got = rows(shown('aaaaaaaaERRORbb'), 10, 'error');
-		expect(got.flat().filter((p) => p.hit).map((p) => p.text)).toEqual(['ER', 'ROR']);
+		expect(
+			got
+				.flat()
+				.filter((p) => p.hit)
+				.map((p) => p.text)
+		).toEqual(['ER', 'ROR']);
 	});
 });
 

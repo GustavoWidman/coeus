@@ -44,7 +44,7 @@ export class Listing {
 	private tops: number[] = [0];
 	/** those of them the query matches */
 	hits: number[] = [];
-	/** those of them that say what went wrong */
+	/** the first line of each stretch of them that says what went wrong */
 	errors: number[] = [];
 	private texts: Shown[] = [];
 	private low: string[] = [];
@@ -54,6 +54,14 @@ export class Listing {
 		private shape: Shape,
 		private show: Show = SHOW
 	) {}
+
+	get cols() {
+		return this.shape.cols;
+	}
+
+	get row() {
+		return this.shape.row;
+	}
 
 	get height() {
 		return this.tops[this.tops.length - 1];
@@ -141,12 +149,20 @@ export class Listing {
 			if (!this.shows(line, hit, i)) continue;
 			const place = this.shown.push(i) - 1;
 			if (hit) this.hits.push(i);
-			if (wrong(line)) this.errors.push(i);
+			if (wrong(line) && !this.follows(place)) this.errors.push(i);
 			const rows = 1 + breaks(this.texts[i].text, shape.cols).length;
 			const height =
-				line.kind === 'phase' ? shape.phase : rows * shape.row + (this.named(place) ? shape.name : 0);
+				line.kind === 'phase'
+					? shape.phase
+					: rows * shape.row + (this.named(place) ? shape.name : 0);
 			this.tops.push(this.tops[place] + height);
 		}
+	}
+
+	/** whether the line at a place goes on with the error of the one before it */
+	private follows(place: number) {
+		const before = this.lines[this.shown[place - 1]];
+		return !!before && wrong(before) && before.from === this.lines[this.shown[place]].from;
 	}
 
 	private shows(line: LogLine, hit: boolean, i: number) {
