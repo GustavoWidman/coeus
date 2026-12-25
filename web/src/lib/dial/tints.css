@@ -1,0 +1,23 @@
+/* what each colour of a dial means */
+.t-off {
+	color: var(--off);
+}
+.t-sleep,
+.t-cut {
+	color: var(--mute);
+}
+.t-done {
+	color: var(--ink);
+}
+.t-behind {
+	color: var(--ink2);
+}
+.t-run {
+	color: var(--acc);
+}
+.t-bad {
+	color: var(--bad);
+}
+.t-warn {
+	color: var(--warn);
+}
