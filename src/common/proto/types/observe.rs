@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::common::{
-    model::{AttachFrame, JobId, JobSelector, JobSummary, MachineView, Outcome},
+    model::{AttachFrame, Commit, CommitSha, JobId, JobSelector, JobSummary, MachineView, Outcome},
     proto::Packet,
 };
 
@@ -79,4 +79,25 @@ pub struct HistoryRequest {
 pub struct HistoryResponse {
     /// newest first
     pub jobs: Vec<JobSummary>,
+}
+
+/// ask what `rev` and the commits it builds on are about, at most `limit` of
+/// them and never more than [CommitsResponse::MAX]
+#[derive(Debug, Serialize, Deserialize, Packet)]
+pub struct CommitsRequest {
+    pub rev: CommitSha,
+    pub limit: u32,
+}
+
+#[derive(Debug, Serialize, Deserialize, Packet)]
+pub struct CommitsResponse {
+    /// `rev` first, then its ancestors, newest first; empty when the machine
+    /// has no clone that holds it
+    pub commits: Vec<Commit>,
+}
+
+impl CommitsResponse {
+    /// the most one carries, well within an encrypted frame once each commit's
+    /// text is clipped
+    pub const MAX: usize = 100;
 }

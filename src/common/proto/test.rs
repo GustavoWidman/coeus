@@ -1,5 +1,7 @@
 use crate::common::{
-    model::{Action, JobId, JobSelector, NixOptions, Order, OrderId, Origin, Source},
+    model::{
+        Action, JobId, JobSelector, NixOptions, Order, OrderId, Origin, Source, Timestamp, Vitals,
+    },
     proto::envelope::PacketEnvelope,
 };
 
@@ -34,6 +36,33 @@ fn packet_envelope_round_trips() {
     decoded.validate().unwrap();
 
     assert_eq!(decoded.packet.kind(), 0x0200);
+}
+
+#[test]
+fn vitals_and_commits_have_stable_kinds() {
+    let rev = "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1".parse().unwrap();
+    let vitals = Vitals {
+        at: Timestamp(1),
+        cpu: 0.5,
+        cores: 8,
+        memory_used: 1,
+        memory_total: 2,
+        disk_used: 3,
+        disk_total: 4,
+        booted_at: Timestamp(0),
+    };
+    let packets: [(Packet, u16); 4] = [
+        (CommitsRequest { rev, limit: 1 }.into(), 0x0210),
+        (CommitsResponse { commits: vec![] }.into(), 0x0211),
+        (VitalsRequest {}.into(), 0x0304),
+        (VitalsResponse { vitals }.into(), 0x0305),
+    ];
+
+    for (packet, kind) in packets {
+        let encoded = postcard::to_stdvec(&packet).unwrap();
+        let decoded: Packet = postcard::from_bytes(&encoded).unwrap();
+        assert_eq!((packet.kind(), decoded.kind()), (kind, kind));
+    }
 }
 
 #[test]
@@ -80,6 +109,15 @@ fn a_read_only_key_may_watch_and_read_but_never_make_the_daemon_work() {
         (WatchRequest { follow: true }.into(), true),
         (HistoryRequest { limit: 10 }.into(), true),
         (GenerationsRequest {}.into(), true),
+        (VitalsRequest {}.into(), true),
+        (
+            CommitsRequest {
+                rev: "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1".parse().unwrap(),
+                limit: 10,
+            }
+            .into(),
+            true,
+        ),
         (
             AttachRequest {
                 job: JobSelector::Current,
