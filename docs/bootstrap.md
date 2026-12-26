@@ -31,7 +31,8 @@ runs nixos, or a mac, all the way into the fleet:
 7. **answer** waits for its `coeusd` on the tailnet.
 8. **reboot** offers one when the machine runs a kernel it did not boot.
 9. **review** writes what happened into the pull request and marks it ready.
-10. **cleanup** takes the session key out again.
+10. **cleanup** takes the session key out again, over the tailnet when it can,
+    since the configuration may have closed ssh everywhere else.
 
 merging the pull request is what tells every other machine about the new one.
 
