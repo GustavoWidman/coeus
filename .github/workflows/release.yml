@@ -1,9 +1,11 @@
 name: release
 
-# A push to main that brings a version with no release yet is checked, built for each
-# system, and pushed to the cache, where coeus-<system> pins the newest coeus and
-# coeus-web-<system> the newest dashboard, then tagged and released at that commit. A push that releases nothing, such as a pull request
-# labeled no-release, builds nothing.
+# A push to main that brings a version with no release yet is built for each system and pushed
+# to the cache, where coeus-<system> pins the newest coeus and coeus-web-<system> the newest
+# dashboard, then tagged and released at that commit. A push that releases nothing, such as a
+# pull request labeled no-release, builds nothing.
+#
+# The cache takes uploads from this file on main alone.
 on:
   push:
     branches: [main]
@@ -16,18 +18,24 @@ permissions:
   contents: read
 
 jobs:
-  # A failed API request fails the run rather than passing for a missing release, and a
-  # draft counts as a release, as in release-tag.sh.
-  version:
+  plan:
     name: Find a version to release
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
-      release: ${{ steps.find.outputs.release }}
+      release: ${{ steps.version.outputs.release }}
+      checked: ${{ steps.checked.outputs.run }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
-      - id: find
+          persist-credentials: false
+      # A failed API request fails the run rather than passing for a missing release, and a
+      # draft counts as a release, as in release-tag.sh.
+      - name: Look for the version's release
+        id: version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -40,25 +48,12 @@ jobs:
             echo "Releasing $tag"
             printf 'release=true\n' >> "$GITHUB_OUTPUT"
           fi
-
-  # A pull request merged by rebase lands with the tree its check already ran on, so the
-  # release reuses that `nix flake check` (VM test and every system included) instead of
-  # repeating it. Any other push, or a failed lookup, runs the full check.
-  checked:
-    name: Find a passing check of this tree
-    needs: version
-    if: needs.version.outputs.release == 'true'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      run: ${{ steps.find.outputs.run }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-      - id: find
+      # A pull request merged by rebase lands with the tree its checks already ran on, so the
+      # release reuses them, VM tests and every system included, instead of repeating them.
+      # Any other push, or a failed lookup, runs them here.
+      - name: Look for a passing check of this tree
+        id: checked
+        if: steps.version.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -68,15 +63,20 @@ jobs:
           fi
 
   validate:
-    needs: checked
+    needs: plan
+    if: needs.plan.outputs.release == 'true' && needs.plan.outputs.checked == ''
     uses: ./.github/workflows/check.yml
-    with:
-      nix: ${{ needs.checked.outputs.run == '' }}
 
   cache:
     name: Cache ${{ matrix.system }}
-    needs: validate
+    needs: [plan, validate]
+    # A tree no pull request checked is published only once validate passed.
+    if: >-
+      !cancelled()
+      && needs.plan.outputs.release == 'true'
+      && (needs.plan.outputs.checked != '' || needs.validate.result == 'success')
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     permissions:
       contents: read
       id-token: write
@@ -93,82 +93,60 @@ jobs:
           - system: aarch64-darwin
             runner: macos-15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
-      - uses: nixbuild/nix-quick-install-action@v34
+          persist-credentials: false
+      # Saves the dependency builds pull requests restore. Each save deletes this system's
+      # older entries, so main holds one per system.
+      - uses: ./.github/actions/nix
         with:
-          nix_conf: |
-            substituters = https://cache.nixos.org/ https://cache.r3dlust.com
-            trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= cache.r3dlust.com-1:Wdkf9mes2ued0P7C7CL3Jax1b4KPuJwQpM3h4G/Z+yI=
-            # nix builds one derivation at a time unless told otherwise
-            max-jobs = auto
+          purge: true
       - name: Configure the niks3 cache
         id: cache
-        uses: Mic92/niks3-action@v1
+        uses: Mic92/niks3-action@6eb1248f040c37bebec898f7939f1b66532e012c # v1.13.0
         with:
           server-url: https://cache.r3dlust.com
           substituter: https://cache.r3dlust.com
-          # Only the finished package is published, in the step below.
+          # Only the finished packages are published, in the step below.
           skip-push: true
       - name: Check upload authorization before building
         env:
           NIKS3_BIN: ${{ steps.cache.outputs.binary-dir }}/niks3
           NIKS3_AUTH_TOKEN_SCRIPT: ${{ steps.cache.outputs.auth-token-script }}
         run: |
-          set -euo pipefail
           : "${NIKS3_AUTH_TOKEN_SCRIPT:?cache discovery gave no OIDC token command}"
           "$NIKS3_BIN" pins list --server-url https://cache.r3dlust.com \
             --auth-token-script "$NIKS3_AUTH_TOKEN_SCRIPT" --json > /dev/null
-      - name: Locate the Rust dependency build
-        id: deps
-        run: .github/scripts/deps-cache locate >> "$GITHUB_OUTPUT"
-      # Saved only here, on main; pull request checks restore it read-only. Each save
-      # deletes this system's older entries, so the cache holds one per system.
-      - name: Restore the Rust dependency build
-        id: deps-cache
-        uses: nix-community/cache-nix-action@v7.0.2
-        with:
-          primary-key: ${{ steps.deps.outputs.key }}
-          nix: false
-          paths: ${{ runner.temp }}/coeus-deps
-          purge: true
-          purge-prefixes: coeus-deps-${{ matrix.system }}-
-          purge-created: 0
-          purge-primary-key: never
-      - if: steps.deps-cache.outputs.hit-primary-key == 'true'
-        run: .github/scripts/deps-cache import "${{ steps.deps.outputs.path }}"
-      - run: nix build .#default --print-build-logs
-      - name: Export the Rust dependency build
-        if: steps.deps-cache.outputs.hit-primary-key != 'true'
-        run: .github/scripts/deps-cache export "${{ steps.deps.outputs.path }}"
-      - name: Publish and pin coeus
+      # The dashboard's web app too, which a host serving it would otherwise build as it deploys.
+      - run: nix build .#default .#coeus-web --no-link --print-build-logs
+      - name: Export the dependency builds the cache missed
+        run: .github/scripts/deps-cache export
+      - name: Publish and pin coeus and coeus-web
         env:
+          SYSTEM: ${{ matrix.system }}
           NIKS3_BIN: ${{ steps.cache.outputs.binary-dir }}/niks3
           NIKS3_AUTH_TOKEN_SCRIPT: ${{ steps.cache.outputs.auth-token-script }}
           NIKS3_SERVER_URL: https://cache.r3dlust.com
-        run: .github/scripts/publish-cache coeus "${{ matrix.system }}" "$(readlink result)"
-      # The dashboard's web app, which a host serving it would otherwise build as it deploys.
-      - run: nix build .#coeus-web --print-build-logs --out-link result-web
-      - name: Publish and pin coeus-web
-        env:
-          NIKS3_BIN: ${{ steps.cache.outputs.binary-dir }}/niks3
-          NIKS3_AUTH_TOKEN_SCRIPT: ${{ steps.cache.outputs.auth-token-script }}
-          NIKS3_SERVER_URL: https://cache.r3dlust.com
-        run: .github/scripts/publish-cache coeus-web "${{ matrix.system }}" "$(readlink result-web)"
+        run: |
+          .github/scripts/publish-cache coeus "$SYSTEM" "$(nix eval --raw .#default.outPath)"
+          .github/scripts/publish-cache coeus-web "$SYSTEM" "$(nix eval --raw .#coeus-web.outPath)"
 
   release:
     needs: cache
+    # success() would count the skipped validate as a failure
+    if: ${{ !cancelled() && needs.cache.result == 'success' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      # keeps its credentials, to push the tag
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
           fetch-depth: 0
+          persist-credentials: true
       - name: Tag and release a new version
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_SHA: ${{ github.sha }}
-        run: bash .github/scripts/release-tag.sh
+        run: .github/scripts/release-tag.sh
