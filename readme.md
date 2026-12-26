@@ -359,6 +359,13 @@ nix.settings = {
 };
 ```
 
+`stable` is a branch that moves to every release once its builds are in the cache.
+a flake that follows it never has to build one:
+
+```nix
+inputs.coeus.url = "github:GustavoWidman/coeus/stable";
+```
+
 leave coeus's own `nixpkgs` alone (no `inputs.nixpkgs.follows`), though. the
 cache holds the build of its exact inputs, and with another nixpkgs every
 machine gets to compile its own.
