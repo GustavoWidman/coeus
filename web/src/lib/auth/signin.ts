@@ -16,6 +16,8 @@ export const TIMEOUT = 1500;
 export type Phase =
 	/** no address answered; `checked` is when it last asked */
 	| { kind: 'probing'; checked: Ms | null; failure: string | null }
+	/** the browser itself keeps the page from the tailnet, whether or not the device is on it */
+	| { kind: 'barred'; checked: Ms }
 	| { kind: 'signing'; via: string }
 	| { kind: 'signed_in'; session: Session }
 	/** a host answered but the tailnet policy keeps this device out */
@@ -23,6 +25,7 @@ export type Phase =
 
 export type Outcome =
 	| { kind: 'unanswered' }
+	| { kind: 'barred' }
 	| { kind: 'answered'; via: string }
 	| { kind: 'signed_in'; session: Session }
 	| { kind: 'refused'; via: string; why: string }
@@ -35,6 +38,8 @@ export function step(phase: Phase, outcome: Outcome, now: Ms): Phase {
 	switch (outcome.kind) {
 		case 'unanswered':
 			return { kind: 'probing', checked: now, failure: null };
+		case 'barred':
+			return { kind: 'barred', checked: now };
 		case 'answered':
 			return { kind: 'signing', via: outcome.via };
 		case 'failed':
@@ -47,7 +52,7 @@ export function step(phase: Phase, outcome: Outcome, now: Ms): Phase {
 
 /** when to ask again, or never: a refusal waits for the person, a session ends the asking */
 export function next(phase: Phase, now: Ms): Ms | null {
-	if (phase.kind !== 'probing') return null;
+	if (phase.kind !== 'probing' && phase.kind !== 'barred') return null;
 	return phase.checked === null ? now : phase.checked + PERIOD;
 }
 
@@ -69,6 +74,15 @@ export async function ping(hosts: string[], timeout = TIMEOUT): Promise<string |
 		return null;
 	}
 }
+
+/**
+ * the browser's own say in whether a public page may ask an address on the tailnet, which
+ * chrome counts as the local network; a browser that has none lets every page ask
+ */
+export const access = async (): Promise<PermissionStatus | null> =>
+	(await navigator.permissions
+		?.query({ name: 'local-network-access' as PermissionName })
+		.catch(() => null)) ?? null;
 
 /** the serving hosts' sign-in addresses, which the public origin names without a session */
 export async function hosts(): Promise<string[]> {

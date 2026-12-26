@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { PERIOD, PROBING, next, ping, step, type Phase } from './signin.ts';
+import { PERIOD, PROBING, access, next, ping, step, type Phase } from './signin.ts';
 
 const T = 1_794_927_600_000;
 const LAB = 'https://lab.tail0000.ts.net:45730';
@@ -36,6 +36,13 @@ describe('step', () => {
 		expect(failed).toEqual({ kind: 'probing', checked: T, failure: 'tailscale did not answer' });
 		expect(next(failed, T)).toBe(T + PERIOD);
 	});
+
+	test('keeps asking while the browser keeps it off the tailnet, and signs in once it may', () => {
+		const barred = step(PROBING, { kind: 'barred' }, T);
+		expect(barred).toEqual({ kind: 'barred', checked: T });
+		expect(next(barred, T + 1000)).toBe(T + PERIOD);
+		expect(step(barred, { kind: 'answered', via: LAB }, T)).toEqual({ kind: 'signing', via: LAB });
+	});
 });
 
 describe('ping', () => {
@@ -62,5 +69,19 @@ describe('ping', () => {
 		vi.stubGlobal('fetch', async () => new Response(null, { status: 502 }));
 		expect(await ping([LAB])).toBeNull();
 		expect(await ping([])).toBeNull();
+	});
+});
+
+describe('access', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	test('is nothing in a browser that never asks', async () => {
+		vi.stubGlobal('navigator', {});
+		expect(await access()).toBeNull();
+		const query = async () => {
+			throw new TypeError('not a permission');
+		};
+		vi.stubGlobal('navigator', { permissions: { query } });
+		expect(await access()).toBeNull();
 	});
 });

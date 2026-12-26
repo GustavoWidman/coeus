@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { stubAccess } from '../matrix/access.ts';
 import { expect, test } from './fleet.ts';
 
 // a fleet that asks its readers to sign in, as a serving host does; the fixture signs in
@@ -55,6 +56,20 @@ test('a device without a session signs itself in on the tailnet, then opens the 
 	await page.getByRole('button', { name: 'open the fleet' }).click();
 	await expect(page).toHaveURL(/\/$/);
 	await fleetShown(page);
+});
+
+test('a browser that keeps the page off the tailnet is named, and signs in once it allows it', async ({
+	page,
+	fleet
+}) => {
+	await page.addInitScript(stubAccess, 'denied' as const);
+	await page.route('**/auth/ping', (r) => r.abort('connectionrefused'));
+	await page.goto(fleet.base + '/signin');
+	await expect(page.locator('h1')).toHaveText('Let coeus reach your tailnet');
+	await expect(page.getByRole('status')).toHaveText('local network access is blocked');
+	await page.unroute('**/auth/ping');
+	await page.evaluate(() => setAccess('granted'));
+	await expect(page.locator('h1')).toHaveText('Signed in');
 });
 
 test("a signed-in device reads a job's log and what a deployment changed", async ({

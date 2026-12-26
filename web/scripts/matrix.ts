@@ -44,6 +44,7 @@ import {
 } from '@playwright/test';
 import { ALLOWED, EXCEPTIONS } from './motion-lint.ts';
 import { probe, type Seen } from '../tests/matrix/probe.ts';
+import { stubAccess } from '../tests/matrix/access.ts';
 import { stubPush } from '../tests/matrix/push.ts';
 import {
 	STATES,
@@ -627,6 +628,7 @@ class Worker {
 		const { now } = await this.fixture.seek(t);
 		await ctx.addInitScript(probe, { now, rewrites: state.rewrite ?? [] });
 		if (state.push) await ctx.addInitScript(stubPush, state.push);
+		if (state.access) await ctx.addInitScript(stubAccess, state.access);
 		for (const net of state.net ?? []) await route(ctx, net);
 		const page = await ctx.newPage();
 		await page.goto(this.fixture.base + state.path);

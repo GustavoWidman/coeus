@@ -50,14 +50,16 @@ export const orders = {
 const PATIENCE = 75_000;
 
 const OFF = 'Orders go over the tailnet. Turn on Tailscale and try again.';
+const BARRED =
+	'Orders go over the tailnet, and this browser keeps coeus off it. Allow local network access for this site and try again.';
 
 /** the address that takes an order now; a simulated fleet takes them where its page is */
 async function door(): Promise<string> {
 	if (!hello) await ask();
 	if (hello?.signin.length === 0) return '';
-	const { ping } = await import('#lib/auth/signin.ts');
+	const { access, ping } = await import('#lib/auth/signin.ts');
 	const via = await ping(hello?.signin ?? []);
-	if (!via) throw new Error(OFF);
+	if (!via) throw new Error((await access())?.state === 'denied' ? BARRED : OFF);
 	return via;
 }
 
