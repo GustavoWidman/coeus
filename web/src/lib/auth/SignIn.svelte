@@ -10,7 +10,7 @@
 	import { now } from '#lib/time/now.svelte.ts';
 	import { noun, standalone } from '#lib/ui/platform.ts';
 	import { device as stored } from './device.ts';
-	import { PROBING, hosts, name, next, ping, signIn, step, type Phase } from './signin.ts';
+	import { PROBING, access, hosts, name, next, ping, signIn, step, type Phase } from './signin.ts';
 
 	const word = noun();
 	const app = standalone();
@@ -21,6 +21,10 @@
 	let list: string[] | null = null;
 	let addr = $state<string | null>(null);
 	let copied = $state(false);
+	/** the browser will ask the person before it lets the page reach the tailnet */
+	let asks = $state(false);
+	/** the newest round; one that a later one overtook changes nothing */
+	let turn = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let gone = false;
 
@@ -29,16 +33,20 @@
 	async function round() {
 		clearTimeout(timer);
 		if (gone || document.hidden) return;
+		const mine = ++turn;
 		try {
 			list ??= await hosts();
 			addr = list[0] ?? null;
 			const via = await ping(list);
-			if (!via) phase = step(phase, { kind: 'unanswered' }, Date.now());
+			const barred = !via && (await access())?.state === 'denied';
+			if (mine !== turn) return;
+			if (!via) phase = step(phase, { kind: barred ? 'barred' : 'unanswered' }, Date.now());
 			else {
 				phase = step(phase, { kind: 'answered', via }, Date.now());
 				phase = step(phase, await signIn(via), Date.now());
 			}
 		} catch {
+			if (mine !== turn) return;
 			phase = step(phase, { kind: 'failed', why: 'no coeus host answered' }, Date.now());
 		}
 		const at = next(phase, Date.now());
@@ -49,9 +57,22 @@
 		phase = PROBING;
 		round();
 	};
-	const shown = () => {
-		if (!document.hidden && phase.kind === 'probing') round();
+	/** asks at once, if it is still asking */
+	const sooner = () => {
+		if (next(phase, Date.now()) !== null) round();
 	};
+	const shown = () => {
+		if (!document.hidden) sooner();
+	};
+	access().then((status) => {
+		if (!status || gone) return;
+		const read = () => (asks = status.state === 'prompt');
+		status.onchange = () => {
+			read();
+			sooner();
+		};
+		read();
+	});
 	document.addEventListener('visibilitychange', shown);
 	onDestroy(() => {
 		gone = true;
@@ -79,6 +100,11 @@
 				title: 'This device may not sign in',
 				text: `${name(phase.via)} answered, but the tailnet's policy gives this ${word} no access to coeus. Once it does, try again.`
 			};
+		if (phase.kind === 'barred')
+			return {
+				title: 'Let coeus reach your tailnet',
+				text: `This browser keeps coeus off your local network, and it counts the tailnet as part of it. Allow local network access for this site and coeus signs in by itself.`
+			};
 		return expired
 			? {
 					title: 'Your session ended',
@@ -94,9 +120,11 @@
 			? `signing in through ${name(phase.via)}`
 			: phase.kind === 'refused'
 				? `refused: ${phase.why}`
-				: phase.kind === 'probing' && phase.checked !== null
-					? (phase.failure ?? 'not on the tailnet yet, still looking')
-					: 'looking for the tailnet'
+				: phase.kind === 'barred'
+					? 'local network access is blocked'
+					: phase.kind === 'probing' && phase.checked !== null
+						? (phase.failure ?? 'not on the tailnet yet, still looking')
+						: 'looking for the tailnet'
 	);
 </script>
 
@@ -147,12 +175,15 @@
 			<p class="doing" role="status">{doing}</p>
 			{#if phase.kind === 'refused'}
 				<button class="btn primary" onclick={again}>try again</button>
-			{:else if addr}
+			{:else if addr && phase.kind !== 'barred'}
 				<div class="addr">
 					<code>{addr.replace(/^https:\/\//, '')}</code>
 					<button class="btn" onclick={copy}>{copied ? 'copied' : 'copy'}</button>
 				</div>
-				<p class="sub small">It asks this address, which answers only on the tailnet.</p>
+				<p class="sub small">
+					It asks this address, which answers only on the tailnet.
+					{#if asks}If the browser asks about your local network, allow it.{/if}
+				</p>
 			{/if}
 		{/if}
 	</div>

@@ -87,6 +87,8 @@ export interface State {
 	rewrite?: Rewrite[];
 	/** what the browser says about notifications; without it, what the browser itself says */
 	push?: PushStub;
+	/** what it says about reaching the tailnet; without it, what the browser itself says */
+	access?: PermissionState;
 	steps?: Step[];
 }
 
@@ -418,6 +420,15 @@ export const STATES: State[] = [
 		path: '/signin',
 		t: 10,
 		net: [signin, ping.off],
+		steps: [{ wait: 500 }]
+	},
+	{
+		screen: 'signin',
+		name: 'kept off by the browser',
+		path: '/signin',
+		t: 10,
+		net: [signin, ping.off],
+		access: 'denied',
 		steps: [{ wait: 500 }]
 	},
 	{
