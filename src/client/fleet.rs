@@ -6,7 +6,7 @@ use tokio::sync::mpsc;
 use super::{CoeusClient, Offline, Tailnet, Targets};
 use crate::{
     common::model::{Hostname, MachineView, Pinned, Timestamp},
-    config::{ClientSettings, Key},
+    config::{ClientSettings, Endpoint, Key},
 };
 
 /// the selected machines, reached concurrently
@@ -98,6 +98,11 @@ impl Fleet {
 
     pub fn hosts(&self) -> &[Hostname] {
         self.targets.hosts()
+    }
+
+    /// where `host`'s coeusd is dialled
+    pub fn endpoint(&self, host: &Hostname) -> Endpoint {
+        self.settings.endpoint(host)
     }
 
     /// connects to `host`, or gives up on it as soon as tailscale sees it
