@@ -245,6 +245,8 @@ const CATEGORIES = [
 ];
 
 const MARK = 'matrix-window';
+/** px, more than the toolbar of a chromium window */
+const TOOLBAR = 200;
 
 type TraceEvent = {
 	name: string;
@@ -269,6 +271,13 @@ class Instruments {
 
 	static async attach(page: Page): Promise<Instruments> {
 		const cdp = await page.context().newCDPSession(page);
+		// the window has the viewport's height, with its own toolbar taken out of it. What moves in
+		// the part of the page below the window's end is never drawn, and counts as dropped frames
+		const { windowId, bounds } = await cdp.send('Browser.getWindowForTarget');
+		await cdp.send('Browser.setWindowBounds', {
+			windowId,
+			bounds: { height: bounds.height! + TOOLBAR }
+		});
 		const i = new Instruments(cdp, page.viewportSize()!);
 		cdp.on('LayerTree.layerTreeDidChange', (e) => {
 			if (!e.layers) return;
