@@ -1,6 +1,6 @@
 # agents
 
-notes for coding agents working in this repository. the readme explains how coeus works; this file says which checks to run when.
+notes for coding agents working in this repository. the readme explains how coeus works, and `docs/` has the rest of it: `dashboard.md`, `bootstrap.md`, `notifications.md`, and `hacking.md` for how the code is laid out. this file says which checks to run when.
 
 ## the dashboard
 
@@ -12,6 +12,8 @@ ci checks the dashboard's types, formatting, unit tests, bundle budget and css m
 - `nix develop -c e2e` runs the end-to-end tests: live updates, navigation, signing in, offline, the log sheet and diffs, on a webkit phone and a chromium desktop.
 
 a new screen or state needs an entry in `web/tests/matrix/states.ts`, so the matrix can reach it. narrow a run while iterating with `--only screen=fleet` (or `state=`, `theme=`, `viewport=`, `motion=`, `engine=`), then run the whole matrix once before you finish.
+
+the readme's pictures are of the simulated fleet. once the dashboard looks different, take them again with `nix develop -c pictures` and look at the four files it writes to `docs/`.
 
 the matrix counts long tasks in wall time, so run it with nothing else busy on the machine. compare screenshots only from runs made on the same machine, since another cpu draws some pixels differently. `matrix-diff` does that by itself.
 
