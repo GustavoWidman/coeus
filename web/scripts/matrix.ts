@@ -336,16 +336,6 @@ class Instruments {
 		const events = this.events.filter((e) => e.pid === renderer);
 		const viewport = this.viewport.width * this.viewport.height;
 		const paints = events.filter((e) => e.name === 'Paint' && e.ph === 'X');
-		const frames = { presented: 0, dropped: 0, partial: 0 };
-		// the frame in flight as tracing starts reports as dropped
-		const opened = Math.min(...this.events.filter((e) => e.ts).map((e) => e.ts)) + 50_000;
-		for (const e of events) {
-			if (e.name !== 'PipelineReporter' || e.ph !== 'b' || e.ts < opened) continue;
-			const state = e.args?.frame_reporter?.state;
-			if (state === 'STATE_PRESENTED_ALL') frames.presented++;
-			else if (state === 'STATE_DROPPED') frames.dropped++;
-			else if (state === 'STATE_PRESENTED_PARTIAL') frames.partial++;
-		}
 		const d = (k: string) => (m1[k] ?? 0) - (m0[k] ?? 0);
 		return {
 			seconds,
@@ -358,7 +348,7 @@ class Instruments {
 				2
 			),
 			cpu: round((d('TaskDuration') * 1000) / seconds, 1),
-			frames,
+			frames: count(events),
 			intervals: null,
 			longTasks: after.longTasks?.slice(before.longTasks?.length ?? 0) ?? null,
 			caret: after.caret,
@@ -390,6 +380,36 @@ class Instruments {
 	private renderer(): number {
 		return this.events.find((e) => e.name === MARK)?.pid ?? -1;
 	}
+}
+
+/** frames due one after the other before the page counts as moving */
+const MOVING = 3;
+/** µs between two frames that are no longer one after the other, at 60 a second */
+const APART = 25_000;
+
+/**
+ * The frames of a window, where a dropped one counts only once the page is moving. An update to
+ * a page at rest comes between two refreshes of the screen and is drawn at the next one, and
+ * Chromium reports the refreshes on either side of it as dropped, though they had nothing to
+ * show. An update slow enough to see is a long task.
+ */
+function count(events: TraceEvent[]) {
+	const frames = { presented: 0, dropped: 0, partial: 0 };
+	let due = 0;
+	let last = -Infinity;
+	for (const e of events
+		.filter((e) => e.name === 'PipelineReporter' && e.ph === 'b')
+		.sort((a, b) => a.ts - b.ts)) {
+		const state = e.args?.frame_reporter?.state;
+		if (state === 'STATE_NO_UPDATE_DESIRED' || e.ts - last > APART) due = 0;
+		last = e.ts;
+		if (state === 'STATE_PRESENTED_ALL') frames.presented++;
+		else if (state === 'STATE_PRESENTED_PARTIAL') frames.partial++;
+		else if (state !== 'STATE_DROPPED') continue;
+		else if (due >= MOVING) frames.dropped++;
+		due++;
+	}
+	return frames;
 }
 
 /** the share of frames that were due and dropped, or 0 where frames were not counted */
