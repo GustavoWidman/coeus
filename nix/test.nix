@@ -165,7 +165,22 @@
 
     # the commit the machine caught up with is no system of it, so every try
     # fails to evaluate it. the first two say nothing, as the next might work;
-    # the third ends the tries, and coeusd says so once from its rendered config
+    # the third ends the tries, and coeusd says so once from its rendered config.
+    # it waits a few minutes between tries, which the clock skips
+    def tries():
+        jobs = json.loads(machine.succeed("coeus history loopback --json"))
+        return [row["job"]["state"] for row in jobs]
+
+    def failed(state):
+        # a state that carries nothing, such as Queued, is a bare string
+        return isinstance(state, dict) and "Failed" in state.get("Finished", {})
+
+    for times in [1, 2]:
+        retry(lambda _: [failed(state) for state in tries()] == [True] * times)
+        machine.succeed("coeus catch-up loopback")
+        assert len(tries()) == times, "tried again without waiting"
+        assert pushed("catch-up/machine") == [], "said so while tries are left"
+        machine.succeed("date --set '+5 minutes'", "coeus catch-up loopback")
     machine.wait_until_succeeds("grep -q 'stopped catching up' /var/lib/fake-push/seen.jsonl")
     history = machine.succeed("coeus history loopback")
     seen = pushed("catch-up/machine")
