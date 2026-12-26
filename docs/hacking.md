@@ -69,7 +69,7 @@ e2e                                   # the end-to-end tests, on a webkit phone 
 matrix-diff                           # every screen before and after, against origin/main
 matrix-diff v0.21.0 --only screen=fleet
 matrix --only state=following         # the measurements alone
-pictures                              # the readme's pictures again, once the dashboard looks different
+pictures                              # the readme's pictures and docs/social.png again, once the dashboard looks different
 ```
 
 `web/tests/matrix/states.ts` lists every state the dashboard can be in: a moment

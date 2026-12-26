@@ -13,7 +13,7 @@ ci checks the dashboard's types, formatting, unit tests, bundle budget and css m
 
 a new screen or state needs an entry in `web/tests/matrix/states.ts`, so the matrix can reach it. narrow a run while iterating with `--only screen=fleet` (or `state=`, `theme=`, `viewport=`, `motion=`, `engine=`), then run the whole matrix once before you finish.
 
-the readme's pictures are of the simulated fleet. once the dashboard looks different, take them again with `nix develop -c pictures` and look at the four files it writes to `docs/`.
+the readme's pictures are of the simulated fleet. once the dashboard looks different, take them again with `nix develop -c pictures` and look at the five files it writes to `docs/`. a new `social.png` also has to be uploaded by hand, under social preview in the repository's settings.
 
 the matrix counts long tasks in wall time, so run it with nothing else busy on the machine. compare screenshots only from runs made on the same machine, since another cpu draws some pixels differently. `matrix-diff` does that by itself.
 
