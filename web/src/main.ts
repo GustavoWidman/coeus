@@ -5,9 +5,11 @@ import '#lib/ui/controls.css';
 import '#lib/auth/device.ts';
 import { go } from '#lib/nav/router.svelte.ts';
 import { parse } from '#lib/nav/routes.ts';
-import { watch } from '#lib/update.ts';
+import { missing, watch } from '#lib/update.ts';
 import App from './App.svelte';
 
+// the first files are asked for as the app mounts, so what catches a missing one comes before
+addEventListener('vite:preloadError', missing);
 mount(App, { target: document.getElementById('app')! });
 
 // a tap on a notification while the app is open takes it to the screen the notification names

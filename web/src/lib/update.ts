@@ -6,6 +6,9 @@
 const RELOADED = 'coeus-reloaded';
 /** a build that does not cure what it was reloaded for must not reload forever */
 const APART = 60_000;
+const MISSED = 'coeus-missed';
+/** the longest a page without all its files waits before it asks for them again */
+const PATIENCE = 30_000;
 
 let registration: ServiceWorkerRegistration | null = null;
 let must = false;
@@ -20,6 +23,37 @@ function reload() {
 		return;
 	}
 	location.reload();
+}
+
+/** how long to wait before the `n`th reload in a row: none at first, then ever longer */
+export const wait = (n: number) => Math.min(500 * n, PATIENCE);
+
+let missed = false;
+
+/**
+ * A file of this build is not there. Either the page is older than the build the server has,
+ * or a deploy is going round and the file was asked of a host with another build than the
+ * page's. A later load finds every file with one that has them.
+ */
+export function missing() {
+	if (missed) return;
+	missed = true;
+	let n = 0;
+	try {
+		const last = JSON.parse(sessionStorage.getItem(MISSED) ?? 'null');
+		if (last && Date.now() - last.at < 2 * PATIENCE) n = last.n + 1;
+		sessionStorage.setItem(MISSED, JSON.stringify({ n, at: Date.now() }));
+	} catch {
+		// nothing counts the reloads, so none may come soon
+		n = Infinity;
+	}
+	setTimeout(async () => {
+		// safari remembers through a reload that a script was missing, until it is asked for as
+		// something else
+		const files = document.querySelectorAll<HTMLLinkElement>('link[rel=modulepreload]');
+		await Promise.allSettled([...files].map((f) => fetch(f.href)));
+		location.reload();
+	}, wait(n));
 }
 
 function take() {
@@ -38,8 +72,6 @@ export async function outdated() {
 }
 
 export async function watch() {
-	// a build's files are gone from the server once the next one is there
-	addEventListener('vite:preloadError', reload);
 	if (!('serviceWorker' in navigator)) return;
 	const { serviceWorker } = navigator;
 	// the first worker a page gets takes over too, and changes nothing

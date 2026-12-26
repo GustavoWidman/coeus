@@ -626,7 +626,9 @@ fn web(web_dir: &Path) -> Router<Shared> {
         }))
 }
 
-/// hashed build files never change, so browsers keep them a year. the rest,
+/// hashed build files never change, so browsers keep them a year. one that is
+/// missing may be a host's that a deploy has yet to reach, so nobody keeps
+/// that: cloudflare would hand its 404 to everyone for minutes. the rest,
 /// `index.html` and the service worker first, are checked on every load
 /// against the ETag the build wrote beside each: in the nix store every file
 /// has the same mtime, so a validator built from it would call a new
@@ -635,12 +637,14 @@ async fn caching(web_dir: Arc<Path>, mut request: Request, next: Next) -> Respon
     let path = request.uri().path().to_owned();
     if path.starts_with("/_app/immutable/") {
         let mut response = next.run(request).await;
-        if response.status().is_success() {
-            response.headers_mut().insert(
-                header::CACHE_CONTROL,
-                HeaderValue::from_static("public, max-age=31536000, immutable"),
-            );
-        }
+        let kept = if response.status().is_success() {
+            "public, max-age=31536000, immutable"
+        } else {
+            "no-store"
+        };
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static(kept));
         return response;
     }
 
