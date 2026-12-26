@@ -1,5 +1,8 @@
+import { cp, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { Fixture, expect, test } from './fleet.ts';
+import { BUILD, Fixture, expect, test } from './fleet.ts';
 
 const dial = (page: Page) => page.getByRole('group', { name: 'the fleet' });
 /** the notice comes five seconds after the last answer */
@@ -22,6 +25,28 @@ test('with no machine to answer, the fleet stands as last seen and says so', asy
 	await expect(stale(page)).toContainText('As of 15:00', SOON);
 	await page.unroute('**/api/**');
 	await expect(stale(page)).toHaveCount(0, { timeout: 20_000 });
+});
+
+test('a page whose files a deploy has yet to bring tries again until they are there', async ({
+	page
+}) => {
+	const dir = await mkdtemp(join(tmpdir(), 'coeus-web-'));
+	await cp(BUILD, dir, { recursive: true });
+	const files = join(dir, '_app/immutable');
+	const late = (await readdir(files)).filter((f) => /^Shell-.*\.js/.test(f));
+	expect(late.length).toBeGreaterThan(0);
+	for (const f of late) await rename(join(files, f), join(dir, f));
+	const fleet = await Fixture.start(false, dir);
+	try {
+		await page.goto(fleet.base + '/');
+		await page.waitForTimeout(2500);
+		await expect(page.locator('main')).toHaveCount(0);
+		for (const f of late) await rename(join(dir, f), join(files, f));
+		await expect(dial(page)).toBeVisible(SOON);
+	} finally {
+		fleet.stop();
+		await rm(dir, { recursive: true });
+	}
 });
 
 test("the offline Worker's 503 reads as no machine answering too", async ({ open }) => {

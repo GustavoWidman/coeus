@@ -10,6 +10,8 @@ import { resolve } from 'node:path';
 import { test as base, type Page } from '@playwright/test';
 
 const WEB = resolve(import.meta.dirname, '../..');
+/** the built app */
+export const BUILD = resolve(WEB, 'build');
 const COEUS = process.env.COEUS_BIN ?? resolve(WEB, '../target/release/coeus');
 
 function freePort(): Promise<number> {
@@ -28,15 +30,13 @@ export class Fixture {
 		private proc: ChildProcess
 	) {}
 
-	/** a fixture of its own, which a test may stop */
-	static async start(signin = false): Promise<Fixture> {
+	/** a fixture of its own, which a test may stop, serving the app in `dir` */
+	static async start(signin = false, dir = BUILD): Promise<Fixture> {
 		const port = await freePort();
 		const args = ['web', '--fixture', 'instrument', ...(signin ? [] : ['--open']), '--speed', '0'];
-		const proc = spawn(
-			COEUS,
-			[...args, '--web-dir', resolve(WEB, 'build'), '--listen', `127.0.0.1:${port}`],
-			{ stdio: ['ignore', 'ignore', 'inherit'] }
-		);
+		const proc = spawn(COEUS, [...args, '--web-dir', dir, '--listen', `127.0.0.1:${port}`], {
+			stdio: ['ignore', 'ignore', 'inherit']
+		});
 		const fixture = new Fixture(`http://127.0.0.1:${port}`, proc);
 		for (let i = 0; ; i++) {
 			try {

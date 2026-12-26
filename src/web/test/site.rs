@@ -274,4 +274,5 @@ async fn the_app_is_served_to_anyone_and_cached_by_whether_it_can_change() {
     );
     let response = get(&site.router, "/_app/immutable/gone.js", &[]).await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
 }
