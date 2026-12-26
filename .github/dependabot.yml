@@ -1,0 +1,19 @@
+# The workflows pin every action to a commit, so a moved tag can't change what they run. This
+# is what moves the pins.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/nix
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+      include: scope
+    labels: [no-release]
