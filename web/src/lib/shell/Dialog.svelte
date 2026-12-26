@@ -134,7 +134,6 @@
 		border-radius: var(--r3);
 		background: var(--panel);
 		box-shadow: var(--lift);
-		overflow: hidden;
 		animation: rise var(--t2) var(--e);
 	}
 
