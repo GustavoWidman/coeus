@@ -4,6 +4,9 @@ version = "0.23.3"
 edition = "2024"
 license = "MIT"
 
+[workspace]
+members = ["proto-macros"]
+
 [[bin]]
 name = "coeus"
 path = "src/bin/coeus.rs"

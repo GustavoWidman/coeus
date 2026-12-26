@@ -5,7 +5,7 @@ mod common {
         pub use coeus_proto_macros::Packet;
 
         pub enum Packet {
-            MyPacket(Box<crate::MyPacket>),
+            Empty(Box<crate::Empty>),
             Message(Box<crate::Message>),
             Tuple(Box<crate::Tuple>),
             Unit(Box<crate::Unit>),
@@ -16,7 +16,7 @@ mod common {
 use common::proto::Packet;
 
 #[derive(Packet)]
-pub struct MyPacket {}
+pub struct Empty {}
 
 #[derive(Packet)]
 pub struct Message {
@@ -31,11 +31,11 @@ pub struct Unit;
 
 #[test]
 fn converts_empty_struct() {
-    let packet: Packet = MyPacket {}.into();
-    let Packet::MyPacket(value) = packet else {
+    let packet: Packet = Empty {}.into();
+    let Packet::Empty(value) = packet else {
         panic!("converted to the wrong packet variant");
     };
-    let MyPacket {} = *value;
+    let Empty {} = *value;
 }
 
 #[test]
