@@ -124,9 +124,18 @@ craneLib.buildPackage (
             export HOME="$TMPDIR/home"
             mkdir -p "$HOME"
           '';
+          # coeus itself compiles unoptimised, since optimising it takes longer than every
+          # test together, and with the assertions and overflow checks a release leaves out.
+          # its dependencies stay as `cargoArtifacts` built them. the binaries and the docs
+          # hold no tests.
           cargoTestExtraArgs = lib.concatStringsSep " " (
             [
               "--workspace"
+              "--lib"
+              "--test packet"
+              "--config profile.release.package.coeus.opt-level=0"
+              "--config profile.release.package.coeus.debug-assertions=true"
+              "--config profile.release.package.coeus.overflow-checks=true"
             ]
             # the kill tests rerun the bootstrap from every point it can stop at, each
             # starting thousands of git and nix processes, and a macOS runner starts a
