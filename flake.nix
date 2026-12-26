@@ -105,6 +105,33 @@
                 module = offlineWorker;
               }
             )
+            // {
+              # the workflows, their scripts and the nix files' formatting
+              lint =
+                pkgs.runCommandLocal "coeus-lint"
+                  {
+                    nativeBuildInputs = with pkgs; [
+                      actionlint
+                      nixfmt
+                      shellcheck
+                    ];
+                    src = lib.fileset.toSource {
+                      root = ./.;
+                      fileset = lib.fileset.unions [
+                        ./.github
+                        ./flake.nix
+                        ./nix
+                      ];
+                    };
+                  }
+                  ''
+                    cd $src
+                    actionlint .github/workflows/*.yml
+                    shellcheck $(grep --recursive --files-with-matches '^#!.*bash' .github/scripts)
+                    find . -name '*.nix' -exec nixfmt --check {} +
+                    touch $out
+                  '';
+            }
             // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
               nixos = pkgs.testers.runNixOSTest (import ./nix/test.nix { inherit self; });
               web = pkgs.testers.runNixOSTest (import ./nix/web-test.nix { inherit self; });
@@ -196,6 +223,19 @@
                       --coeus "$(build "$before#default")/bin/coeus" --web-dir "$(build "$before#coeus-web")" "$@"
                     bun scripts/matrix.ts --out "$out/head" --against "$out/base" \
                       --coeus "$(build "$PRJ_ROOT#default")/bin/coeus" --web-dir "$(build "$PRJ_ROOT#coeus-web")" "$@"
+                  '';
+                }
+                {
+                  name = "pictures";
+                  help = "build coeus and the web app, then take the readme's pictures of the dashboard again";
+                  command = ''
+                    set -eu
+                    cd "$PRJ_ROOT"
+                    cargo build --release
+                    cd web
+                    bun install --frozen-lockfile
+                    bun run build
+                    bun scripts/pictures.ts
                   '';
                 }
                 {

@@ -124,14 +124,31 @@ craneLib.buildPackage (
             export HOME="$TMPDIR/home"
             mkdir -p "$HOME"
           '';
-          # the kill tests rerun the bootstrap from every point it can stop at, each
-          # starting thousands of git and nix processes, and a macOS runner starts a
-          # process about fifteen times as slowly as a Linux one. the bootstrap has no
-          # platform-specific code, so they run on Linux alone.
-          cargoTestExtraArgs = lib.optionalString stdenv.hostPlatform.isDarwin "-- --skip bootstrap::test::run::kill::";
+          # coeus itself compiles unoptimised, since optimising it takes longer than every
+          # test together, and with the assertions and overflow checks a release leaves out.
+          # its dependencies stay as `cargoArtifacts` built them. the binaries and the docs
+          # hold no tests.
+          cargoTestExtraArgs = lib.concatStringsSep " " (
+            [
+              "--workspace"
+              "--lib"
+              "--test packet"
+              "--config profile.release.package.coeus.opt-level=0"
+              "--config profile.release.package.coeus.debug-assertions=true"
+              "--config profile.release.package.coeus.overflow-checks=true"
+            ]
+            # the kill tests rerun the bootstrap from every point it can stop at, each
+            # starting thousands of git and nix processes, and a macOS runner starts a
+            # process about fifteen times as slowly as a Linux one. the bootstrap has no
+            # platform-specific code, so they run on Linux alone.
+            ++ lib.optional stdenv.hostPlatform.isDarwin "-- --skip bootstrap::test::run::kill::"
+          );
         }
       );
-      clippy = craneLib.cargoClippy (checkArgs // { cargoClippyExtraArgs = "--all-targets"; });
+      clippy = craneLib.cargoClippy (
+        checkArgs // { cargoClippyExtraArgs = "--workspace --all-targets -- --deny warnings"; }
+      );
+      fmt = craneLib.cargoFmt (args // { cargoExtraArgs = "--all"; });
     };
 
     meta.mainProgram = "coeus";
