@@ -2,14 +2,14 @@
 
 use std::{path::Path, sync::OnceLock};
 
-use eyre::{Result, eyre};
+use eyre::{Report, Result, eyre};
 
 use super::{Answer, Machine, NixReady, Reached};
 use crate::{
     bootstrap::{
         Bootstrap, Recipient,
         fleet::{self, Answered, Reboot},
-        remote::{self, NixState, Probed, SessionKey, Ssh, Target},
+        remote::{self, NixState, Privilege, Probed, SessionKey, Ssh, Target},
         switch::{self, Release, Switched},
     },
     cli::Console,
@@ -27,6 +27,17 @@ impl Live {
         self.target
             .get()
             .ok_or_else(|| eyre!("the machine was not reached yet"))
+    }
+
+    /// the address the machine's coeusd answered at, once it has
+    fn tailnet_address(&self) -> Option<String> {
+        let target = self.target.get()?;
+        let fleet = match (self.answered.get(), &target.daemon) {
+            (Some(answered), _) => &answered.fleet,
+            (None, Some(daemon)) => &daemon.fleet,
+            (None, None) => return None,
+        };
+        Some(fleet.endpoint(&target.host).host)
     }
 }
 
@@ -114,15 +125,43 @@ impl Machine for Live {
             return Ok(false);
         };
         let target = self.target()?;
-        let stock = match target.opened() {
-            Some(stock) => stock,
-            None if refused(bootstrap, &session).await => {
-                state.drop_session_key()?;
-                return Ok(true);
+
+        // the fleet's configuration may close ssh everywhere but on the
+        // tailnet, and a reboot ends the connection opened before it did, so
+        // root is looked for where coeusd answers first. a master still open
+        // is used whichever address is asked for.
+        let mut addresses = Vec::from_iter(self.tailnet_address());
+        if target.opened().is_none() {
+            addresses.extend(bootstrap.saved.destination.clone());
+        }
+        let mut shut = Vec::new();
+        for address in &addresses {
+            let root = Ssh::login(state, address).as_root(&session);
+            match root.connect(true).await {
+                Ok(()) => {
+                    session.remove(&root, &Privilege::Root).await?;
+                    root.close().await;
+                    state.drop_session_key()?;
+                    return Ok(true);
+                }
+                Err(error) if target.opened().is_none() && refused(&error) => {
+                    state.drop_session_key()?;
+                    return Ok(true);
+                }
+                Err(error) => shut.push(format!("{error:#}")),
             }
-            None => target.stock(bootstrap, console).await?,
+        }
+
+        let removed = async {
+            let stock = target.stock(bootstrap, console).await?;
+            session.remove(&stock.ssh, &stock.privilege).await
         };
-        session.remove(stock).await?;
+        if let Err(error) = removed.await {
+            return Err(match shut.is_empty() {
+                true => error,
+                false => error.wrap_err(shut.join("; ")),
+            });
+        }
         target.close().await;
         state.drop_session_key()?;
         Ok(true)
@@ -131,13 +170,6 @@ impl Machine for Live {
 
 /// root turning the session key away: a run that took it out stopped
 /// before forgetting it here
-async fn refused(bootstrap: &Bootstrap, session: &SessionKey) -> bool {
-    let Some(destination) = &bootstrap.saved.destination else {
-        return false;
-    };
-    let root = Ssh::login(&bootstrap.state, destination).as_root(session);
-    match root.connect(true).await {
-        Ok(()) => false,
-        Err(error) => format!("{error:#}").contains("Permission denied"),
-    }
+fn refused(error: &Report) -> bool {
+    format!("{error:#}").contains("Permission denied")
 }

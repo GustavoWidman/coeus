@@ -36,6 +36,13 @@
           [settings.hosts.loopback]
           address = "127.0.0.1"
         '';
+        "coeus-test/bootstrap.toml".text = ''
+          [settings]
+          key_file = "/etc/coeus-test/key"
+
+          [settings.hosts.machine]
+          address = "127.0.0.1"
+        '';
         "coeus-test/subscriptions.json".text = builtins.toJSON [
           {
             name = "phone";
@@ -48,6 +55,14 @@
             inherit keys;
           }
         ];
+      };
+
+      # ssh only where coeusd is dialled, as on a machine whose configuration
+      # takes it on the tailnet alone
+      services.openssh = {
+        enable = true;
+        openFirewall = false;
+        listenAddresses = [ { addr = "127.0.0.1"; } ];
       };
 
       systemd.services.fake-push = {
@@ -132,6 +147,41 @@
     )
     machine.wait_for_open_port(45729)
     machine.succeed("coeus status loopback")
+
+    # a bootstrap's session key comes out of root's authorized_keys where coeusd
+    # answers, though ssh is closed at the address the machine was bootstrapped at
+    machine.wait_for_unit("sshd.service")
+    machine.succeed("ssh-keyscan -T 5 127.0.0.1 2>&1 | grep -q ssh-ed25519")
+    machine.fail("ssh-keyscan -T 5 192.168.1.1 2>&1 | grep -q ssh-ed25519")
+    state = "/root/.local/state/coeus/bootstrap/machine"
+
+    def bootstrapped():
+        machine.succeed(
+            f"mkdir -p {state}",
+            f'ssh-keygen -q -t ed25519 -N "" -C coeus-bootstrap@machine -f {state}/session_key',
+            f'echo "machine $(cut -d " " -f 1,2 /etc/ssh/ssh_host_ed25519_key.pub)" > {state}/known_hosts',
+            f"echo 'destination = \"nixos@192.168.1.1\"' > {state}/bootstrap.toml",
+        )
+
+    def forget():
+        said = machine.succeed("coeus --config /etc/coeus-test/bootstrap.toml bootstrap machine --forget 2>&1")
+        assert "forgot machine" in said, said
+        assert "stays in root's authorized_keys" not in said, said
+        machine.fail(f"test -e {state}/session_key")
+
+    other = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIN9FLpE3q6S85tUkrfN6U7VMxHTkk6ikkPnNkS9uU7qx altar"
+    bootstrapped()
+    machine.succeed(
+        "mkdir -p -m 700 /root/.ssh",
+        f"echo '{other}' > /root/.ssh/authorized_keys",
+        f"cat {state}/session_key.pub >> /root/.ssh/authorized_keys",
+    )
+    forget()
+    assert machine.succeed("cat /root/.ssh/authorized_keys").splitlines() == [other]
+
+    # one an earlier run took out, stopped before it forgot it, is forgotten too
+    bootstrapped()
+    forget()
 
     # with no VAPID key yet the push settings are unusable, and say why
     unusable = machine.fail("coeus push test 2>&1")

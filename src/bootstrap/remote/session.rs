@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use eyre::{Result, WrapErr, eyre};
 use ssh_key::{Algorithm, LineEnding, PrivateKey, rand_core::OsRng};
 
-use super::{Call, Privilege, Ssh, Stock, exec, private};
+use super::{Call, Privilege, Ssh, exec, private};
 use crate::{
     bootstrap::{SshKey, state::StateDir},
     common::model::Hostname,
@@ -88,11 +88,11 @@ impl SessionKey {
     }
 
     /// out of root's `authorized_keys`; absent already is done
-    pub async fn remove(&self, stock: &Stock) -> Result<()> {
+    pub async fn remove(&self, ssh: &Ssh, privilege: &Privilege) -> Result<()> {
         let call = Call::RemoveSessionKey {
             key: self.public.clone(),
         };
-        exec::text(&stock.ssh, &stock.privilege, &call)
+        exec::text(ssh, privilege, &call)
             .await
             .wrap_err("could not remove the session key from root's authorized_keys")?;
         Ok(())

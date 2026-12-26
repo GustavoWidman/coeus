@@ -82,7 +82,7 @@ run from your checkout of the configuration repository on an admin machine (one 
 7. **answer**: wait for its `coeusd` on the tailnet
 8. **reboot**: offer one when it runs a kernel it did not boot
 9. **review**: write what happened into the pull request and mark it ready
-10. **cleanup**: take the session key out again
+10. **cleanup**: take the session key out again, over the tailnet when it can, since the configuration may have closed ssh everywhere else
 
 merging the pull request is what tells every other machine about the new one. stop it whenever you like: ctrl-c, a dropped connection, a dead laptop. a switch keeps going on the machine, and running `coeus bootstrap nova` again picks up from whatever it finds: it keeps no record of its progress, only how to reach the machine, your answers, what the machine was before its first switch and its age recipient. a second run of the same machine while one is going is refused, naming the first one's pid.
 
