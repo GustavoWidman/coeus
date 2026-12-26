@@ -1,6 +1,8 @@
 /**
  * Takes the readme's pictures: the fleet on a desktop, and three screens of a phone, in light
  * and in dark, halfway through the simulated fleet's rollout. They never show a real fleet.
+ * Draws social.png too, the card a link to the repository shows, which GitHub only takes by
+ * hand, in the repository's settings.
  *
  *   bun scripts/pictures.ts           (writes ../docs, with `COEUS_BIN` and `COEUS_WEB_DIR`)
  */
@@ -73,7 +75,43 @@ async function save(name: string, shots: Buffer[], width: number, radius: number
 	await page.close();
 }
 
+/** the fleet's dial beside the name, without the machines' names, too small to read on a card */
+async function social() {
+	const context = await browser.newContext({
+		...place,
+		colorScheme: 'dark',
+		viewport: { width: 1280, height: 640 }
+	});
+	const page = await context.newPage();
+	await page.clock.setFixedTime(await fleet.seek(MOMENT));
+	await page.goto(fleet.base);
+	await page.waitForTimeout(1500);
+	await page.evaluate(() => {
+		const dial = document.querySelector<HTMLElement>('.dial')!;
+		const card = document.createElement('div');
+		card.innerHTML = `
+			<style>
+				.card { position: fixed; inset: 0; display: flex; align-items: center; gap: 84px; padding: 0 60px 0 100px; background: var(--bg); color: var(--ink); font-family: var(--f); }
+				.card .dial { flex: none; width: 460px; margin: 0; }
+				.card .name { display: none; }
+				.card .mark { width: 128px; }
+				.card h1 { margin: 0 0 20px; font-size: 132px; font-weight: 600; line-height: 1; letter-spacing: -0.03em; }
+				.card p { margin: 0; font-size: 36px; line-height: 1.36; color: var(--mute); }
+				.card .words { margin-top: -28px; }
+			</style>
+			<div class="card"><div class="words"><h1>coeus</h1><p>a deployment daemon<br>for a nix fleet. you order,<br>the machines deploy themselves.</p></div></div>`;
+		dial.querySelector('.mid')!.innerHTML = `
+			<svg class="mark" viewBox="0 0 512 512"><circle cx="256" cy="256" r="198" fill="none" stroke="currentColor" stroke-width="73"/><circle cx="256" cy="256" r="57" fill="currentColor"/></svg>`;
+		card.querySelector('.card')!.prepend(dial);
+		document.body.replaceChildren(card);
+	});
+	await page.waitForTimeout(300);
+	await page.screenshot({ path: join(docs, 'social.png') });
+	await context.close();
+}
+
 try {
+	await social();
 	for (const colorScheme of ['light', 'dark'] as const) {
 		const line = colorScheme === 'light' ? '#0002' : '#fff3';
 		const desktop = { colorScheme, viewport: { width: 1360, height: 976 }, deviceScaleFactor: 2 };
