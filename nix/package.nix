@@ -146,8 +146,9 @@ craneLib.buildPackage (
         }
       );
       clippy = craneLib.cargoClippy (
-        checkArgs // { cargoClippyExtraArgs = "--workspace --all-targets"; }
+        checkArgs // { cargoClippyExtraArgs = "--workspace --all-targets -- --deny warnings"; }
       );
+      fmt = craneLib.cargoFmt (args // { cargoExtraArgs = "--all"; });
     };
 
     meta.mainProgram = "coeus";
