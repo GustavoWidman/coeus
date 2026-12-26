@@ -226,6 +226,19 @@
                   '';
                 }
                 {
+                  name = "pictures";
+                  help = "build coeus and the web app, then take the readme's pictures of the dashboard again";
+                  command = ''
+                    set -eu
+                    cd "$PRJ_ROOT"
+                    cargo build --release
+                    cd web
+                    bun install --frozen-lockfile
+                    bun run build
+                    bun scripts/pictures.ts
+                  '';
+                }
+                {
                   name = "lock-web";
                   help = "regenerate web/.bun.nix from web/bun.lock";
                   # bun2nix refuses bun.lock's lockfileVersion 2, although the package layout
