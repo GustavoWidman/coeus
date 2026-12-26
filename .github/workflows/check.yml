@@ -3,12 +3,8 @@ name: check
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  # release.yml, for a push to main whose tree no pull request checked
   workflow_call:
-    inputs:
-      nix:
-        description: Run nix flake check
-        type: boolean
-        default: true
 
 # Supersede only PR runs; a release run must finish its checks.
 concurrency:
@@ -19,117 +15,66 @@ permissions:
   contents: read
 
 jobs:
-  commits:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - name: Check the version and conventional commits
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          # A force push can drop the previous head from the advertised refs.
-          if [[ -n "$BASE_SHA" && ! "$BASE_SHA" =~ ^0+$ ]] && ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
-            git fetch --no-tags origin "$BASE_SHA" || BASE_SHA=
-          fi
-          python3 .github/scripts/version.py commits --base "$BASE_SHA" --head "$HEAD_SHA"
-
-  # Every system the fleet runs. macOS compiles the platform code Linux never does:
-  # launchd runners, the launcher that holds Full Disk Access, and its probe. The NixOS
-  # VM tests boot on x86_64-linux; the modules and the programs they boot are the same on
-  # aarch64-linux, which builds every other check. macOS skips the package: beside the
-  # tests and clippy it would compile coeus a third time on a three-core runner, while
-  # the tests compile and link the same crate, clippy checks every target, and the
-  # release builds the package before it publishes it.
+  # Every system the fleet runs, and the NixOS VM tests on a runner of their own.
+  #
+  # What each system leaves out is the same work somewhere else. The VM tests need KVM, which
+  # only the x86_64-linux runners have; the modules and the programs they boot are the same on
+  # aarch64-linux. They boot the released package, so it is built beside them and not again
+  # next to the tests. macOS leaves the package to the release, which builds it before it
+  # publishes it: the tests link the same crate and clippy reads every target, the platform
+  # code Linux never compiles included. The web app's checks and the lints read the same files
+  # everywhere, so x86_64-linux runs them once.
   nix:
-    name: nix ${{ matrix.system }}
-    if: github.event_name == 'pull_request' || inputs.nix
+    name: ${{ matrix.job }} ${{ matrix.system }}
     runs-on: ${{ matrix.runner }}
-    # a full check takes under 25 minutes; a hung one would otherwise hold the runner
-    # for GitHub's six-hour limit
-    timeout-minutes: 45
+    # a hung check would otherwise hold the runner for GitHub's six-hour limit
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - system: x86_64-linux
+          - job: nix
+            system: x86_64-linux
             runner: ubuntu-24.04
-            vm: true
-          - system: aarch64-linux
+            checks: --except coeus nixos web
+          - job: vms
+            system: x86_64-linux
+            runner: ubuntu-24.04
+            checks: --only coeus nixos web
+          - job: nix
+            system: aarch64-linux
             runner: ubuntu-24.04-arm
-            vm: false
-            skip: '[ "nixos" "web" ]'
-          - system: aarch64-darwin
+            checks: --except nixos web 'coeus-web-*' fmt lint
+          - job: nix
+            system: aarch64-darwin
             runner: macos-15
-            vm: false
-            skip: '[ "coeus" ]'
+            checks: --except coeus 'coeus-web-*' fmt lint
     steps:
-      - uses: actions/checkout@v5
-      - name: Enable KVM
-        if: matrix.vm
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - uses: nixbuild/nix-quick-install-action@v34
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          nix_conf: |
-            substituters = https://cache.nixos.org/ https://cache.r3dlust.com
-            trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= cache.r3dlust.com-1:Wdkf9mes2ued0P7C7CL3Jax1b4KPuJwQpM3h4G/Z+yI=
-            # nix builds one derivation at a time unless told otherwise
-            max-jobs = auto
-            system-features = nixos-test benchmark big-parallel kvm
-      # The test suite evaluates with nixpkgs' nix against this unsandboxed single-user
-      # store, which the nix running the build holds open the whole time. A test nix whose
-      # store schema is newer than the store's waits forever for exclusive access to
-      # migrate it, so the build runs on that same nix, which migrates the store up front.
-      - name: Build with the nix the tests run
-        run: |
-          nix=$(nix build --inputs-from . --no-link --print-out-paths 'nixpkgs#nix^out')
-          echo "$nix/bin" >> "$GITHUB_PATH"
-      # The Rust dependency build that release.yml saved on main, when it matches exactly.
-      - name: Locate the Rust dependency build
-        id: deps
-        run: .github/scripts/deps-cache locate >> "$GITHUB_OUTPUT"
-      - name: Restore the Rust dependency build
-        id: deps-cache
-        uses: nix-community/cache-nix-action@v7.0.2
-        with:
-          primary-key: ${{ steps.deps.outputs.key }}
-          nix: false
-          paths: ${{ runner.temp }}/coeus-deps
-          save: false
-      - if: steps.deps-cache.outputs.hit-primary-key == 'true'
-        run: .github/scripts/deps-cache import "${{ steps.deps.outputs.path }}"
-      - if: matrix.vm
-        run: nix flake check --print-build-logs
-      - name: Build every check but the skipped ones
-        if: ${{ !matrix.vm }}
-        env:
-          SYSTEM: ${{ matrix.system }}
-          SKIP: ${{ matrix.skip }}
-        run: |
-          names=$(nix eval --raw ".#checks.$SYSTEM" \
-            --apply "checks: toString (builtins.attrNames (removeAttrs checks $SKIP))")
-          set --
-          for name in $names; do set -- "$@" ".#checks.$SYSTEM.$name"; done
-          nix build --print-build-logs "$@"
+          persist-credentials: false
+      - uses: ./.github/actions/nix
+      # What the checks do not cover: the modules, the dev shell and the flake's own shape.
+      - name: Evaluate the flake
+        if: matrix.job == 'nix' && matrix.system == 'x86_64-linux'
+        run: nix flake check --no-build
+      - name: Build the checks
+        run: .github/scripts/build-checks ${{ matrix.checks }}
+      - name: Export the dependency builds the cache missed
+        run: .github/scripts/deps-cache export
       # Records the tree that passed, so the release run of the same tree on main can reuse
       # this check (see .github/scripts/checked-tree). On a pull request this is the merge
       # of the head into the base. The run must succeed as a whole, every system included,
       # before a release reuses it.
       - name: Record the checked tree
         id: tree
-        if: github.event_name == 'pull_request' && matrix.vm
+        if: github.event_name == 'pull_request' && matrix.job == 'vms'
         run: |
           tree=$(git rev-parse 'HEAD^{tree}')
           printf '%s\n' "$tree" > "$RUNNER_TEMP/nix-check-tree"
           printf 'tree=%s\n' "$tree" >> "$GITHUB_OUTPUT"
-      - if: github.event_name == 'pull_request' && matrix.vm
-        uses: actions/upload-artifact@v7
+      - if: github.event_name == 'pull_request' && matrix.job == 'vms'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nix-check-${{ steps.tree.outputs.tree }}
           path: ${{ runner.temp }}/nix-check-tree

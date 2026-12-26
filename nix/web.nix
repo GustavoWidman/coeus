@@ -29,9 +29,10 @@ let
       fileset = lib.fileset.unions (sources ++ extra);
     };
 
+  bunDeps = bun2nix.fetchBunDeps { bunNix = ../web/.bun.nix; };
+
   common = {
-    inherit version;
-    bunDeps = bun2nix.fetchBunDeps { bunNix = ../web/.bun.nix; };
+    inherit version bunDeps;
     sourceRoot = "source/web";
     dontFixup = true;
   };
@@ -73,6 +74,12 @@ let
         cp -r build/. $out/
         runHook postInstall
       '';
+
+      # what the build needs and no binary cache has, for CI to keep
+      passthru.deps = [
+        bunDeps
+        bun2nix.hook
+      ];
 
       passthru.checks = {
         # the stream's parser, which reads every message of contract/web.json, the service

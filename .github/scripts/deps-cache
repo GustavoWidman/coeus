@@ -1,43 +1,75 @@
 #!/usr/bin/env bash
-# Moves the Rust dependency build (crane's buildDepsOnly output and the vendored crate
-# sources it references) between the Nix store and $RUNNER_TEMP/coeus-deps, a local
-# binary cache that cache-nix-action keeps in the GitHub Actions cache. That is about
-# 80 MB per system, against compiling every dependency again.
+# Moves the dependency builds between the Nix store and $RUNNER_TEMP/deps, a local binary
+# cache for each that cache-nix-action keeps in the GitHub Actions cache:
 #
-#   deps-cache locate        prints the store path and cache key, as step outputs
-#   deps-cache import <path> copies <path> from the restored cache into the store
-#   deps-cache export <path> writes <path> and its closure into the cache to be saved
+#   rust  crane's buildDepsOnly output and the vendored crate sources it references
+#   web   the npm packages, unpacked for bun, and bun2nix, which no binary cache has
 #
-# The key is the output path's hash, so an entry only ever restores the exact build the
-# job is about to need, and nothing is restored when the dependencies changed.
+#   deps-cache locate   prints each one's cache key and the prefix its system's keys share,
+#                       as step outputs
+#   deps-cache import   copies what was restored into the store
+#   deps-cache export   writes what was not restored into the cache, to be saved
+#
+# A key holds the output paths' hashes, so an entry only ever restores the exact builds the
+# job is about to need, and nothing is restored when the dependencies changed. A pull
+# request's entries stay its own: GitHub hands them to no other branch, main included.
 set -euo pipefail
 
-cache="${RUNNER_TEMP:?missing runner temp directory}/coeus-deps"
+deps="${RUNNER_TEMP:?missing runner temp directory}/deps"
+
+# the store paths of one of them, set as `paths`
+find_paths() {
+  local attr found
+  case "$1" in
+    rust) attr=default.cargoArtifacts ;;
+    web) attr=coeus-web.deps ;;
+  esac
+  # on its own line, since a failure inside `read` would go unnoticed
+  found=$(nix eval --raw ".#$attr" --apply toString)
+  read -ra paths <<< "$found"
+}
 
 case "${1:-}" in
   locate)
-    path=$(nix eval --raw .#default.cargoArtifacts.outPath)
+    # the restore unpacks as root, which would own the directory if it had to create it
+    mkdir -p "$deps"
     system=$(nix eval --raw --impure --expr builtins.currentSystem)
-    hash=$(basename "$path")
-    printf 'path=%s\nkey=coeus-deps-%s-%s\n' "$path" "$system" "${hash%%-*}"
+    for name in rust web; do
+      find_paths "$name"
+      key=coeus-$name-$system
+      printf '%s-prefix=%s-\n' "$name" "$key"
+      for path in "${paths[@]}"; do
+        hash=$(basename "$path")
+        key+=-${hash%%-*}
+      done
+      printf '%s=%s\n' "$name" "$key"
+    done
     ;;
   import)
-    # The cache is unsigned; it only ever holds what this repository's main builds saved.
-    nix copy --no-check-sigs --from "file://$cache" "${2:?missing store path}"
+    # The entries are unsigned. main's hold only what main's own runs built.
+    for name in rust web; do
+      if [[ -d "$deps/$name" ]]; then
+        find_paths "$name"
+        nix copy --no-check-sigs --from "file://$deps/$name" "${paths[@]}"
+      fi
+    done
     ;;
   export)
-    path=${2:?missing store path}
-    # a package fetched whole from the binary cache never built its dependencies here,
-    # so there is nothing to save
-    if ! nix path-info "$path" >/dev/null 2>&1; then
-      echo "$path was not built on this runner; nothing to save"
-      exit 0
-    fi
-    nix copy --to "file://$cache?compression=zstd" "$path"
-    du -sh "$cache"
+    for name in rust web; do
+      [[ ! -d "$deps/$name" ]] || continue
+      find_paths "$name"
+      # a package fetched whole from the binary cache never built its dependencies here,
+      # so there is nothing to save
+      if ! nix path-info "${paths[@]}" > /dev/null 2>&1; then
+        echo "${paths[*]} was not built on this runner; nothing to save"
+        continue
+      fi
+      nix copy --to "file://$deps/$name?compression=zstd" "${paths[@]}"
+      du -sh "$deps/$name"
+    done
     ;;
   *)
-    printf 'usage: %s locate | import <path> | export <path>\n' "$0" >&2
+    printf 'usage: %s locate | import | export\n' "$0" >&2
     exit 64
     ;;
 esac

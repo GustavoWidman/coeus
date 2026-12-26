@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Builds the flake's checks for this system, all of them but the ones that match a pattern:
+#
+#   build-checks --except nixos 'coeus-web-*'
+#   build-checks --only nixos web
+#
+# A new check runs wherever nothing names it.
+set -euo pipefail
+
+mode=${1:-}
+[[ "$mode" == --except || "$mode" == --only ]] || {
+  printf 'usage: %s --except | --only <pattern>...\n' "$0" >&2
+  exit 64
+}
+shift
+patterns=("$@")
+
+named() {
+  local pattern
+  for pattern in ${patterns[@]+"${patterns[@]}"}; do
+    # shellcheck disable=SC2053 # the pattern is one
+    [[ "$1" == $pattern ]] && return 0
+  done
+  return 1
+}
+
+system=$(nix eval --raw --impure --expr builtins.currentSystem)
+checks=()
+for name in $(nix eval --raw ".#checks.$system" --apply 'checks: toString (builtins.attrNames checks)'); do
+  if named "$name"; then match=--only; else match=--except; fi
+  if [[ "$match" == "$mode" ]]; then checks+=(".#checks.$system.$name"); fi
+done
+[[ ${#checks[@]} -gt 0 ]] || { echo "no check to build" >&2; exit 1; }
+
+printf 'building %s\n' "${checks[@]}"
+# --keep-going: one run shows every check that fails
+nix build --no-link --keep-going --print-build-logs "${checks[@]}"
