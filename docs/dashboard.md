@@ -101,7 +101,8 @@ the moment it is allowed.
 
 ## orders
 
-the app can deploy, cancel, catch up, roll back and reboot, once you let it:
+the app can deploy, cancel, catch up, roll back, reboot and freeze, once you let
+it:
 
 ```nix
 services.coeus.web.control.enable = true; # on every serving host, or on none
@@ -121,8 +122,13 @@ ordered what, from which device, and every refusal, lands in the journal.
 
 a deployment gets its id on the phone, and a machine never runs the same id
 twice, so sending one again, even through another host, does nothing. a rollback,
-a reboot and a cancel want the button held down for most of a second, since a
-pocket can tap but it rarely holds.
+a reboot, a cancel and a thaw want the button held down for most of a second,
+since a pocket can tap but it rarely holds.
+
+a [frozen machine](../readme.md#keeping-a-machine-still) says until when, who
+froze it and why. the app offers it no deployment, rollback or reboot, only to
+thaw it, whoever placed the freeze. putting the deadline off is for the command
+line.
 
 before you turn it on:
 
