@@ -37,9 +37,12 @@ pub enum Badge {
     BootPending,
     /// a Mac whose runners cannot create or delete users
     NoDiskAccess,
+    /// someone keeps the machine as it is for a while
+    Frozen,
     /// a deploy of something else paused catching up with this ref
     Holding(String),
-    /// the followed ref moved past what runs; the machine catches up on its own
+    /// the followed ref moved past what runs; the machine catches up on its own,
+    /// once it thaws if it is frozen
     Behind(String),
 }
 
@@ -96,6 +99,9 @@ impl<'a> Entry<'a> {
         if view.system.fda == FdaStatus::Missing {
             badges.push(Badge::NoDiskAccess);
         }
+        if view.frozen.is_some() {
+            badges.push(Badge::Frozen);
+        }
         badges.extend(Self::catch_up(view));
         badges
     }
@@ -130,6 +136,7 @@ impl Badge {
             Self::Reboot => "⏻ reboot".yellow().bold(),
             Self::BootPending => "⏻ boot pending".yellow(),
             Self::NoDiskAccess => "no disk access".red().bold(),
+            Self::Frozen => "frozen".yellow(),
             Self::Holding(git_ref) => format!("holding {git_ref}").yellow(),
             Self::Behind(git_ref) => format!("behind {git_ref}").blue(),
         }

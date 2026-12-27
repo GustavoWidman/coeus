@@ -1,7 +1,11 @@
 use serde::Serialize;
 
-use crate::common::model::{
-    DaemonState, FdaStatus, Hostname, JobState, MachineView, Outcome, Platform, Source,
+use crate::{
+    common::model::{
+        DaemonState, FdaStatus, Hostname, JobState, MachineView, Outcome, Platform, Source,
+        Timestamp,
+    },
+    ui::describe,
 };
 
 /// what `coeus doctor` finds on one machine
@@ -79,6 +83,13 @@ impl Checkup {
             ));
         }
 
+        if let Some(freeze) = &view.frozen {
+            findings.push(
+                Finding::new(Severity::Warn, describe::freeze(freeze, Timestamp::now()))
+                    .fix(format!("coeus thaw {}", host.hostname)),
+            );
+        }
+
         if host.platform == Platform::Darwin && system.fda == FdaStatus::Missing {
             findings.push(
                 Finding::new(
@@ -115,15 +126,20 @@ impl Checkup {
                     Severity::Warn,
                     format!(
                         "holds {} until {} moves",
-                        describe(system.deployed.as_ref()),
+                        source(system.deployed.as_ref()),
                         follow.git_ref
                     ),
                 )),
-                (Some(latest), false) if !matches!(&system.deployed, Some(Source::Git { rev, .. }) if *rev == latest.rev) => {
+                (Some(latest), false) if !matches!(&system.deployed, Some(Source::Git { rev, .. }) if *rev == latest.rev) =>
+                {
+                    let catching_up = match view.frozen {
+                        Some(_) => "catches up once it thaws",
+                        None => "catching up on its own",
+                    };
                     findings.push(Finding::new(
                         Severity::Warn,
                         format!(
-                            "behind {} ({}), catching up on its own",
+                            "behind {} ({}), {catching_up}",
                             follow.git_ref,
                             latest.rev.short()
                         ),
@@ -156,7 +172,7 @@ impl Checkup {
         if findings.is_empty() {
             findings.push(Finding::new(
                 Severity::Ok,
-                format!("healthy, runs {}", describe(system.deployed.as_ref())),
+                format!("healthy, runs {}", source(system.deployed.as_ref())),
             ));
         }
 
@@ -176,7 +192,7 @@ impl Checkup {
     }
 }
 
-fn describe(source: Option<&Source>) -> String {
+fn source(source: Option<&Source>) -> String {
     match source {
         Some(source) => source.to_string(),
         None => "a system coeus did not deploy".into(),

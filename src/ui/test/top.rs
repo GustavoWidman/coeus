@@ -115,6 +115,7 @@ fn badges_flag_what_needs_a_person() {
     let mut machine = view("altar", None, Vec::new());
     machine.system.reboot_required = true;
     machine.system.fda = FdaStatus::Missing;
+    machine.frozen = Some(freeze());
     machine.system.follow = Some(Follow {
         git_ref: "deployed".into(),
         latest: Some(Pinned {
@@ -137,6 +138,7 @@ fn badges_flag_what_needs_a_person() {
             Badge::Reconnecting,
             Badge::Reboot,
             Badge::NoDiskAccess,
+            Badge::Frozen,
             Badge::Behind("deployed".into()),
         ]
     );

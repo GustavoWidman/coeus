@@ -12,9 +12,9 @@ mod top;
 use crate::{
     client::FleetEvent,
     common::model::{
-        Action, Admission, DaemonState, Failure, FdaStatus, HostInfo, Hostname, JobId, JobState,
-        JobSummary, JobView, MachineView, OrderId, Origin, Outcome, Phase, Placement, Platform,
-        Progress, Source, SystemInfo, Tally, Timestamp,
+        Action, Admission, DaemonState, Failure, FdaStatus, Freeze, FreezeId, HostInfo, Hostname,
+        JobId, JobState, JobSummary, JobView, MachineView, OrderId, Origin, Outcome, Phase,
+        Placement, Platform, Progress, Source, SystemInfo, Tally, Timestamp,
     },
     nix::strip_ansi,
     ui::{Board, Heading, board::Ordering},
@@ -120,6 +120,20 @@ pub fn view(name: &str, running: Option<JobView>, recent: Vec<JobSummary>) -> Ma
         next: None,
         recent,
         frozen: None,
+    }
+}
+
+/// for another 11h20m
+pub fn freeze() -> Freeze {
+    Freeze {
+        id: FreezeId(9),
+        by: Origin::User {
+            user: "r3dlust".into(),
+            host: "altar".into(),
+        },
+        reason: Some("upstreamer benchmarks".into()),
+        since: ORDERED,
+        until: Timestamp(NOW.0 + 680 * 60 * 1_000),
     }
 }
 

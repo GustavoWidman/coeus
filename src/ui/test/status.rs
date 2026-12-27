@@ -62,6 +62,24 @@ fn the_status_table_marks_what_needs_a_person() {
 }
 
 #[test]
+fn a_frozen_machine_says_so_with_who_and_until_when() {
+    let mut board = watch_board(&["altar", "lab"]);
+    let frozen = |name, running| MachineView {
+        frozen: Some(freeze()),
+        ..view(name, running, Vec::new())
+    };
+    show(&mut board, frozen("altar", None));
+    show(&mut board, frozen("lab", Some(building(12))));
+
+    let lines = plain(&status::lines(&board, NOW));
+    let sentence = "↳ frozen for another 11h20m by r3dlust@altar: upstreamer benchmarks";
+    assert!(lines[1].starts_with("altar  ⊘ frozen"), "{}", lines[1]);
+    assert!(lines[2].ends_with(sentence), "{}", lines[2]);
+    assert!(lines[3].contains("● building 58%"), "{}", lines[3]);
+    assert!(lines[4].ends_with(sentence), "{}", lines[4]);
+}
+
+#[test]
 fn an_offline_machine_says_how_long_ago_tailscale_last_saw_it() {
     let mut board = watch_board(&["laptop"]);
     let seen = Timestamp(Timestamp::now().0 - 3 * 3600 * 1000);

@@ -76,8 +76,9 @@ mod doctor {
     use crate::{
         client::{Checkup, Severity},
         common::model::{
-            Action, DaemonState, Failure, FdaStatus, HostInfo, JobId, JobState, JobSummary,
-            MachineView, OrderId, Origin, Outcome, Phase, Platform, Source, SystemInfo, Timestamp,
+            Action, DaemonState, Failure, FdaStatus, Follow, Freeze, FreezeId, HostInfo, JobId,
+            JobState, JobSummary, MachineView, OrderId, Origin, Outcome, Phase, Pinned, Platform,
+            Source, SystemInfo, Timestamp,
         },
     };
 
@@ -131,6 +132,46 @@ mod doctor {
                 .unwrap()
                 .contains("coeus-launcher")
         );
+    }
+
+    #[test]
+    fn a_frozen_machine_is_not_said_to_catch_up_on_its_own() {
+        let mut view = view(Platform::NixOs);
+        view.system.follow = Some(Follow {
+            git_ref: "deployed".into(),
+            latest: Some(Pinned {
+                git_ref: "deployed".into(),
+                rev: "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1".parse().unwrap(),
+                committed_at: Timestamp(0),
+            }),
+            paused: false,
+        });
+        let titles = |view: &MachineView| {
+            let checkup = Checkup::of(view, "0.2.0");
+            assert_eq!(checkup.severity(), Severity::Warn);
+            let titles = checkup.findings.iter().map(|finding| finding.title.clone());
+            titles.collect::<Vec<_>>()
+        };
+        assert_eq!(
+            titles(&view),
+            ["behind deployed (caf4e2b), catching up on its own"]
+        );
+
+        view.frozen = Some(Freeze {
+            id: FreezeId(9),
+            by: Origin::Follow,
+            reason: Some("benchmarks".into()),
+            since: Timestamp(0),
+            until: Timestamp(i64::MAX),
+        });
+        let frozen = titles(&view);
+        assert!(frozen[0].starts_with("frozen for another"), "{frozen:?}");
+        assert_eq!(
+            frozen[1],
+            "behind deployed (caf4e2b), catches up once it thaws"
+        );
+        let fix = Checkup::of(&view, "0.2.0").findings[0].fix.clone();
+        assert_eq!(fix.as_deref(), Some("coeus thaw altar"));
     }
 
     #[test]
