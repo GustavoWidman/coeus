@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     client::Unreach,
-    common::model::{JobState, Outcome},
+    common::model::{JobState, Outcome, Rejection},
     ui::{Summary, board::Ordering},
 };
 
@@ -73,4 +73,28 @@ fn the_step_summary_is_a_markdown_table() {
         "{}",
         lines[6]
     );
+}
+
+#[test]
+fn a_frozen_machine_is_still_to_get_there_and_no_failure() {
+    let mut board = order_board(&["altar", "desktop"]);
+    admit(&mut board, "altar", 3);
+    let done = summary(3, JobState::Finished(Outcome::Succeeded));
+    show(&mut board, view("altar", None, vec![done]));
+    let frozen = Ordering::Rejected(Rejection::Frozen(freeze()));
+    board.order(&host("desktop"), frozen);
+
+    let summary = Summary::new(&board, NOW);
+    let sentence = "frozen for another 11h20m by r3dlust@altar: upstreamer benchmarks";
+    let markdown = summary.markdown();
+    let row = markdown.trim_end().lines().last().unwrap();
+    assert_eq!(
+        row,
+        format!("| desktop | ⏳ {sentence} | `main@caf4e2b` |  |  |")
+    );
+    assert!(!markdown.contains('❌'), "{markdown}");
+
+    let lines = plain(&summary.lines());
+    assert!(lines[2].contains(sentence), "{}", lines[2]);
+    assert_eq!(lines.last().unwrap(), "✗ 1 of 2 done in 10m00s, 1 frozen");
 }

@@ -9,7 +9,7 @@ pub enum Exit {
     /// [Exit::Unreached]: a broken deployment matters more than a machine
     /// that was not reached.
     Failed,
-    /// a machine could not be reached or refused the order
+    /// a machine could not be reached, is frozen or refused the order
     Unreached,
     /// the user detached with ctrl-c; the jobs keep running
     Detached,
@@ -22,8 +22,10 @@ impl Exit {
             match verdict {
                 Verdict::Failed | Verdict::Held => return Self::Failed,
                 Verdict::Rejected => exit = Self::Unreached,
-                Verdict::Unreachable if !skip_unreachable => exit = Self::Unreached,
-                Verdict::Unreachable | Verdict::Done => {}
+                Verdict::Unreachable | Verdict::Frozen if !skip_unreachable => {
+                    exit = Self::Unreached
+                }
+                Verdict::Unreachable | Verdict::Frozen | Verdict::Done => {}
             }
         }
         exit

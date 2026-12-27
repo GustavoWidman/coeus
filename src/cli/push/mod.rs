@@ -33,6 +33,8 @@ pub enum End {
     Rejected(Rejection),
     /// pending, never failed: it catches up once it is back
     Unreachable(Unreach),
+    /// pending as well: it catches up once it thaws
+    Frozen,
     /// never ordered: the rollout stopped first
     Held,
 }
@@ -43,11 +45,13 @@ pub fn machines(board: &Board) -> Vec<Machine> {
 }
 
 impl Machine {
-    fn of(row: &Row) -> Option<Self> {
+    /// `None` while the machine is still at it
+    pub fn of(row: &Row) -> Option<Self> {
         let end = match row.status() {
             Status::Finished(_, outcome) => End::Finished(outcome.clone()),
             Status::Rejected(rejection) => End::Rejected(rejection.clone()),
             Status::Unreachable(reason) => End::Unreachable(reason.clone()),
+            Status::Frozen(_) => End::Frozen,
             Status::Held => End::Held,
             _ => return None,
         };
@@ -109,6 +113,7 @@ struct Tally<'a> {
     held: usize,
     asleep: Vec<&'a Hostname>,
     unreachable: Vec<&'a Hostname>,
+    frozen: Vec<&'a Hostname>,
 }
 
 impl<'a> Tally<'a> {
@@ -126,6 +131,7 @@ impl<'a> Tally<'a> {
                 }
                 End::Unreachable(Unreach::Offline(_)) => tally.asleep.push(host),
                 End::Unreachable(_) => tally.unreachable.push(host),
+                End::Frozen => tally.frozen.push(host),
                 End::Held => tally.held += 1,
             }
         }
@@ -166,6 +172,15 @@ impl<'a> Tally<'a> {
         }
     }
 
+    /// the machines that get there later, by what keeps them
+    fn pending(&self) -> [(&[&'a Hostname], &'static str); 3] {
+        [
+            (&self.asleep, "asleep"),
+            (&self.unreachable, "unreachable"),
+            (&self.frozen, "frozen"),
+        ]
+    }
+
     /// `lab failed evaluating: … · 3 held back · pending: laptop-mac (asleep)`
     fn details(&self) -> Option<String> {
         let mut details: Vec<String> = self
@@ -176,7 +191,8 @@ impl<'a> Tally<'a> {
         if self.held > 0 {
             details.push(format!("{} held back", self.held));
         }
-        let pending = [(&self.asleep, "asleep"), (&self.unreachable, "unreachable")]
+        let pending = self
+            .pending()
             .into_iter()
             .filter(|(hosts, _)| !hosts.is_empty())
             .map(|(hosts, why)| format!("{} ({why})", names(hosts)))
@@ -232,12 +248,7 @@ fn title(order: &Order, machines: &[Machine], tally: &Tally<'_>) -> String {
         return format!("{deploy} {verb} {}", first(&hosts));
     }
     if tally.done() == 0 {
-        let pending: Vec<&Hostname> = tally
-            .asleep
-            .iter()
-            .chain(&tally.unreachable)
-            .copied()
-            .collect();
+        let pending = tally.pending().map(|(hosts, _)| hosts).concat();
         return match pending.is_empty() {
             false => format!("{deploy} pending on {}", first(&pending)),
             true => format!("{deploy} reached no machine"),

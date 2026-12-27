@@ -1,7 +1,8 @@
 use crate::{
     client::{Link, Unreach},
     common::model::{
-        Admission, Hostname, JobId, JobState, JobSummary, JobView, MachineView, Outcome, Rejection,
+        Admission, Freeze, Hostname, JobId, JobState, JobSummary, JobView, MachineView, Outcome,
+        Rejection,
     },
 };
 
@@ -44,6 +45,8 @@ pub enum Status<'a> {
     Connecting,
     Unreachable(&'a Unreach),
     Rejected(&'a Rejection),
+    /// it refused the order because someone keeps it as it is for a while
+    Frozen(&'a Freeze),
     /// watching a machine with no job yet
     Idle,
     /// admitted, before the machine's view shows the job
@@ -62,6 +65,8 @@ pub enum Verdict {
     Failed,
     Rejected,
     Unreachable,
+    /// out of reach until its freeze ends, and catches up then
+    Frozen,
     /// never ordered: the rollout stopped first
     Held,
 }
@@ -83,6 +88,7 @@ impl Row {
             Ordering::Held => Status::Held,
             Ordering::Sending => Status::Sending,
             Ordering::Admitted(admission) => self.job(admission.job),
+            Ordering::Rejected(Rejection::Frozen(freeze)) => Status::Frozen(freeze),
             Ordering::Rejected(rejection) => Status::Rejected(rejection),
             Ordering::Unreachable(reason) => Status::Unreachable(reason),
         }
@@ -105,6 +111,7 @@ impl Row {
             Status::Unreachable(_) if self.ordering != Ordering::Watching => {
                 Some(Verdict::Unreachable)
             }
+            Status::Frozen(_) => Some(Verdict::Frozen),
             Status::Held => Some(Verdict::Held),
             _ => None,
         }
@@ -114,7 +121,10 @@ impl Row {
     pub fn is_reconnecting(&self) -> bool {
         self.view.is_some()
             && self.link != Link::Connected
-            && !matches!(self.status(), Status::Finished(..) | Status::Rejected(_))
+            && !matches!(
+                self.status(),
+                Status::Finished(..) | Status::Rejected(_) | Status::Frozen(_)
+            )
     }
 
     fn job(&self, id: JobId) -> Status<'_> {

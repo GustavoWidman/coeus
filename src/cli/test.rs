@@ -2,14 +2,21 @@ use std::num::NonZeroUsize;
 
 use crate::{
     cli::{
+        deployment::{Deployment, Following},
+        dispatch::Shipment,
         exit::Exit,
         rollout::{Rollout, Step},
     },
-    common::model::{Hostname, JobState, Outcome},
+    client::Unreach,
+    common::model::{
+        Action, FreezeId, Hostname, JobState, NixOptions, Order, OrderId, Origin, Outcome,
+        Rejection,
+    },
+    testing::{Harness, Served, fleet},
     ui::{
         Board,
         board::{Ordering, Verdict},
-        test::{admit, order_board, show, summary, view},
+        test::{admit, freeze, order_board, show, source, summary, view},
     },
 };
 
@@ -33,6 +40,9 @@ fn exit_codes_follow_the_ci_contract() {
     assert_eq!(Exit::of([Done, Failed, Unreachable], false), Exit::Failed);
     assert_eq!(Exit::of([Done, Unreachable], false), Exit::Unreached);
     assert_eq!(Exit::of([Done, Unreachable], true), Exit::Success);
+    assert_eq!(Exit::of([Done, Frozen], false), Exit::Unreached);
+    assert_eq!(Exit::of([Done, Frozen], true), Exit::Success);
+    assert_eq!(Exit::of([Frozen, Failed], true), Exit::Failed);
     assert_eq!(Exit::of([Rejected], true), Exit::Unreached);
     assert_eq!(Exit::of([Held], false), Exit::Failed);
     assert_eq!(
@@ -114,6 +124,82 @@ fn a_failure_budget_lets_the_rollout_continue() {
             hosts: hosts(&["altar"])
         }
     );
+}
+
+/// what a rollout does once its canary, `lab`, answered with `ordering`
+fn after_the_canary(ordering: Ordering, skip_unreachable: bool) -> Step {
+    let names = ["lab", "altar"];
+    let mut board = order_board(&names);
+    let canary = hosts(&["lab"]);
+    let mut rollout = Rollout::plan(&hosts(&names), &canary, None, 0, skip_unreachable).unwrap();
+    rollout.advance(&board);
+    board.order(&canary[0], ordering);
+    rollout.advance(&board)
+}
+
+#[test]
+fn a_frozen_canary_counts_as_one_out_of_reach() {
+    let frozen = || Ordering::Rejected(Rejection::Frozen(freeze()));
+    let unreachable = || Ordering::Unreachable(Unreach::Failed("no answer".into()));
+    let next = Step::Order {
+        wave: 2,
+        hosts: hosts(&["altar"]),
+    };
+
+    for ordering in [&frozen as &dyn Fn() -> Ordering, &unreachable] {
+        assert_eq!(after_the_canary(ordering(), true), next);
+        assert_eq!(
+            after_the_canary(ordering(), false),
+            Step::Stop(hosts(&["altar"]))
+        );
+    }
+    let refused = Ordering::Rejected(Rejection::Restarting);
+    assert_eq!(
+        after_the_canary(refused, true),
+        Step::Stop(hosts(&["altar"]))
+    );
+}
+
+#[tokio::test]
+async fn an_order_a_frozen_machine_refused_ends_the_same_however_it_is_followed() {
+    let harness = Harness::versioned(tempfile::tempdir().unwrap(), "0.24.0").await;
+    let served = Served::serve(harness).await;
+    let hour = std::time::Duration::from_secs(3600);
+    let engine = &served.harness.engine;
+    let placed = engine.freeze(FreezeId(9), Origin::Follow, None, hour).await;
+    placed.unwrap();
+
+    for following in [
+        Following::Detach,
+        Following::Attach,
+        Following::Board { live: false },
+    ] {
+        for (skip_unreachable, exit) in [(false, Exit::Unreached), (true, Exit::Success)] {
+            let fleet = fleet(&[("lab", &served.endpoint)], &served.key);
+            let deployment = Deployment {
+                rollout: Rollout::plan(fleet.hosts(), &[], None, 0, skip_unreachable).unwrap(),
+                fleet,
+                shipment: Shipment::order(Order {
+                    id: OrderId::random(),
+                    source: source(),
+                    action: Action::Switch,
+                    options: NixOptions::default(),
+                    origin: Origin::Follow,
+                    now: false,
+                }),
+                following,
+                notify: false,
+                skip_unreachable,
+                push: None,
+            };
+            assert_eq!(
+                deployment.run().await.unwrap(),
+                exit,
+                "{following:?}, skip {skip_unreachable}"
+            );
+        }
+    }
+    served.stop();
 }
 
 #[test]

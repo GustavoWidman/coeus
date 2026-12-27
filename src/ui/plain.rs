@@ -35,6 +35,7 @@ enum Stage {
     Connecting,
     Unreachable,
     Rejected,
+    Frozen,
     Idle,
     Admitted(JobId),
     Queued(JobId),
@@ -51,6 +52,7 @@ impl Stage {
             Status::Connecting => Self::Connecting,
             Status::Unreachable(_) => Self::Unreachable,
             Status::Rejected(_) => Self::Rejected,
+            Status::Frozen(_) => Self::Frozen,
             Status::Idle => Self::Idle,
             Status::Admitted(job) => Self::Admitted(job),
             Status::Queued(summary) => Self::Queued(summary.id),
@@ -104,7 +106,7 @@ impl Plain {
         });
 
         if seen.stage != stage {
-            texts.extend(change(status));
+            texts.extend(change(status, now));
             seen.stage = stage;
             seen.tenths = 0;
             seen.progress_at = now;
@@ -140,7 +142,7 @@ impl Plain {
 }
 
 /// what to say when a row reaches `status`
-fn change(status: Status<'_>) -> Vec<String> {
+fn change(status: Status<'_>, now: Timestamp) -> Vec<String> {
     let single = |text: String| vec![text];
 
     match status {
@@ -156,6 +158,11 @@ fn change(status: Status<'_>) -> Vec<String> {
             "{} {}",
             "⊘ rejected:".red(),
             describe::rejection(rejection)
+        )),
+        Status::Frozen(freeze) => single(format!(
+            "{} {}",
+            "⊘ frozen".yellow(),
+            describe::freeze_term(freeze, now)
         )),
         Status::Idle => single("idle".dimmed().to_string()),
         Status::Admitted(job) => single(format!("ordered as job {job}")),

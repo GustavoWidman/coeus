@@ -13,7 +13,7 @@ use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    client::CoeusClient,
+    client::{CoeusClient, Fleet, Tailnet, Targets},
     common::{
         model::{
             Action, Commit, CommitSha, FdaStatus, Generation, HostInfo, JobEvent, JobId,
@@ -22,7 +22,8 @@ use crate::{
         proto::Role,
     },
     config::{
-        ClientSettings, DaemonSettings, Endpoint, FollowSettings, GuardSettings, Key, PushSettings,
+        ClientSettings, DaemonSettings, Endpoint, FollowSettings, GuardSettings, HostEntry, Key,
+        PushSettings,
     },
     engine::{Engine, EngineHandle, Host, SystemFacts},
     job::JobDir,
@@ -432,6 +433,24 @@ impl Served {
         self.restart.cancel();
         self.harness.shutdown.cancel();
     }
+}
+
+/// the machines at `endpoints`, which share `key`, as a client reaches them,
+/// with no word from tailscale about any
+pub fn fleet(endpoints: &[(&str, &Endpoint)], key: &Key) -> Fleet {
+    let mut settings = ClientSettings::default();
+    for (name, endpoint) in endpoints {
+        settings.hosts.insert(
+            name.parse().unwrap(),
+            HostEntry {
+                address: Some(endpoint.host.clone()),
+                port: Some(endpoint.port),
+                ..HostEntry::default()
+            },
+        );
+    }
+    let targets = Targets::select(&["@all".to_owned()], &settings).unwrap();
+    Fleet::new(settings, key.clone(), targets).seeing(Tailnet::default())
 }
 
 /// a push service on loopback and the push settings that reach it

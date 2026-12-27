@@ -6,7 +6,7 @@ use futures_util::future::join_all;
 
 use super::{
     attach::{Attach, Mode},
-    dispatch::{Answer, Dispatch, Shipment},
+    dispatch::{Answer, Dispatch, Shipment, ordering},
     exit::Exit,
     follow::{Ending, Follow, View},
     notify::notify,
@@ -15,10 +15,14 @@ use super::{
 };
 use crate::{
     client::Fleet,
-    common::model::{Action, Admission, Hostname, JobSelector, Placement, Timestamp},
+    common::model::{Action, Admission, Hostname, JobSelector, Placement, Rejection, Timestamp},
     config::PushSettings,
     nix::strip_ansi,
-    ui::{Board, Heading, Summary, Theme, board::Verdict, describe, diff, say},
+    ui::{
+        Board, Heading, Summary, Theme,
+        board::{Ordering, Row, Verdict},
+        describe, diff, say,
+    },
 };
 
 /// one order, sent to its machines and followed the way the command asked
@@ -62,13 +66,11 @@ impl Deployment {
         )
         .await;
 
-        let verdicts = placements.iter().map(|(host, answer)| {
-            println!("{}", placement(host, answer));
-            match answer {
-                Ok(Ok(_)) => Verdict::Done,
-                Ok(Err(_)) => Verdict::Rejected,
-                Err(_) => Verdict::Unreachable,
-            }
+        let verdicts = placements.into_iter().map(|(host, answer)| {
+            println!("{}", placement(host, &answer));
+            // a machine that took the order did all this waits for
+            let row = Row::new(host.clone(), ordering(answer));
+            row.verdict().unwrap_or(Verdict::Done)
         });
         let exit = Exit::of(verdicts.collect::<Vec<_>>(), self.skip_unreachable);
 
@@ -85,22 +87,11 @@ impl Deployment {
         let answer = self.shipment.place(&self.fleet, host).await;
         println!("{}", placement(host, &answer));
 
-        let ended = |end| {
-            vec![Machine {
-                host: host.clone(),
-                end,
-            }]
-        };
-        let admission = match answer {
-            Ok(Ok(admission)) => admission,
-            Ok(Err(rejection)) => {
-                self.announce(ended(End::Rejected(rejection)), since).await;
-                return Ok(Exit::Unreached);
-            }
-            Err(reason) => {
-                self.announce(ended(End::Unreachable(reason)), since).await;
-                return Ok(Exit::of([Verdict::Unreachable], self.skip_unreachable));
-            }
+        let row = Row::new(host.clone(), ordering(answer));
+        let Ordering::Admitted(admission) = row.ordering else {
+            self.announce(Machine::of(&row).into_iter().collect(), since)
+                .await;
+            return Ok(Exit::of(row.verdict(), self.skip_unreachable));
         };
 
         let attached = Attach {
@@ -128,7 +119,11 @@ impl Deployment {
             true => Exit::Success,
             false => Exit::Failed,
         };
-        self.announce(ended(End::Finished(outcome)), since).await;
+        let ended = Machine {
+            host: host.clone(),
+            end: End::Finished(outcome),
+        };
+        self.announce(vec![ended], since).await;
         Ok(exit)
     }
 
@@ -281,6 +276,10 @@ pub fn placement(host: &Hostname, answer: &Answer) -> String {
                 }
             }
         }
+        Ok(Err(Rejection::Frozen(freeze))) => say::error(format!(
+            "{host_name} is {}",
+            describe::freeze(freeze, Timestamp::now())
+        )),
         Ok(Err(rejection)) => say::error(format!(
             "{host_name} rejected the order: {}",
             describe::rejection(rejection)

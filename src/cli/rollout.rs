@@ -102,7 +102,7 @@ impl Rollout {
             .verdicts()
             .filter(|verdict| match verdict {
                 Verdict::Failed | Verdict::Rejected => true,
-                Verdict::Unreachable => !self.skip_unreachable,
+                Verdict::Unreachable | Verdict::Frozen => !self.skip_unreachable,
                 Verdict::Done | Verdict::Held => false,
             })
             .count()

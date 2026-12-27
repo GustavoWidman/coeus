@@ -24,7 +24,7 @@ use crate::{
     },
     ui::{
         board::Ordering,
-        test::{SHA, admit, order_board, show, summary, view},
+        test::{SHA, admit, freeze, order_board, show, summary, view},
     },
 };
 
@@ -293,6 +293,21 @@ fn every_verdict_mix_has_its_title_and_lines() {
             false,
         ),
         (
+            &[
+                switched("lab"),
+                asleep("laptop-mac"),
+                machine("desktop-nixos", End::Frozen),
+            ],
+            "Deployed caf4e2b · 1 of 3\n1 switched in 1m00s\n\
+             pending: laptop-mac (asleep), desktop-nixos (frozen)",
+            false,
+        ),
+        (
+            &[machine("desktop-nixos", End::Frozen)],
+            "Deploy caf4e2b pending on desktop-nixos\npending: desktop-nixos (frozen)",
+            false,
+        ),
+        (
             // an asleep canary stops the rollout, which is still no failure
             &[
                 asleep("lab"),
@@ -415,7 +430,14 @@ fn long_words_are_cut_to_fit_a_lock_screen() {
 
 #[test]
 fn a_settled_board_gives_every_machine_its_end() {
-    let mut board = order_board(&["lab", "altar", "laptop-mac", "oracle", "desktop"]);
+    let mut board = order_board(&[
+        "lab",
+        "altar",
+        "laptop-mac",
+        "desktop-nixos",
+        "oracle",
+        "desktop",
+    ]);
     admit(&mut board, "lab", 12);
     show(
         &mut board,
@@ -428,6 +450,10 @@ fn a_settled_board_gives_every_machine_its_end() {
     board.order(&host("altar"), Ordering::Rejected(Rejection::Restarting));
     let offline = Unreach::Offline(Offline { last_seen: None });
     board.order(&host("laptop-mac"), Ordering::Unreachable(offline.clone()));
+    board.order(
+        &host("desktop-nixos"),
+        Ordering::Rejected(Rejection::Frozen(freeze())),
+    );
     board.order(&host("oracle"), Ordering::Held);
     admit(&mut board, "desktop", 3);
 
@@ -437,6 +463,7 @@ fn a_settled_board_gives_every_machine_its_end() {
             switched("lab"),
             machine("altar", End::Rejected(Rejection::Restarting)),
             machine("laptop-mac", End::Unreachable(offline)),
+            machine("desktop-nixos", End::Frozen),
             machine("oracle", End::Held),
         ],
         "a machine still running is left out"
