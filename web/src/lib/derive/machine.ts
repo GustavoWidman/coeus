@@ -3,6 +3,7 @@
  * failed leaves it as fine as it was, and a deploy that failed leaves it on what it ran before.
  */
 import type {
+	FreezeView,
 	JobCard,
 	LiveProgress,
 	MachineCard,
@@ -50,6 +51,17 @@ export function behind(s: MachineState | null): number | null {
 	if (deployed?.kind === 'git' && deployed.rev === follow.latest?.rev) return 0;
 	return null;
 }
+
+/**
+ * the freeze a machine is under. one out of reach cannot say that its freeze ended, which it
+ * does on time all the same
+ */
+export const freeze = (s: MachineState | null | undefined, now: Ms): FreezeView | null =>
+	s?.frozen && now < s.frozen.until ? s.frozen : null;
+
+/** whether a machine takes orders now */
+export const ready = (card: MachineCard, now: Ms) =>
+	card.link.kind === 'connected' && !freeze(card.state, now);
 
 /** since when nobody has heard how a job goes, if its machine went out of reach in the middle */
 export const unheard = (card: MachineCard | undefined, job: JobCard | null): Ms | null =>
@@ -104,6 +116,9 @@ export function status(card: Card, p: LiveProgress | undefined, now: Ms): Status
 	}
 	if (s.next) return still('waiting', 'waiting', 'starting its job', s.next);
 
+	const frozen = freeze(s, now);
+	if (frozen)
+		return still('frozen', 'frozen', `frozen for another ${span(frozen.until - now)}`, last);
 	const went = last && stateOf(last);
 	if (last && (went === 'failed' || went === 'rolled back') && late !== 0)
 		return still(

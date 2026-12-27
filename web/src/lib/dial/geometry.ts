@@ -163,6 +163,7 @@ export function sector(a: number, b: number, n: number, stand: Stand, weights: n
 		case 'superseded':
 			return whole('done', INNER);
 		case 'behind':
+		case 'frozen':
 			return whole('behind', INNER);
 	}
 	const tint = TINT[stand.state] ?? 'done';

@@ -47,18 +47,19 @@ const date = (t: Ms) =>
 
 const midnight = (t: Ms) => new Date(t).setHours(0, 0, 0, 0);
 
-/** the day something happened on: `today`, `yesterday`, `wednesday 23 december` */
+/** the day something falls on: `today`, `yesterday`, `wednesday 23 december` */
 export function day(t: Ms, now: Ms): string {
 	const days = Math.round((midnight(now) - midnight(t)) / DAY);
 	if (days === 0) return 'today';
 	if (days === 1) return 'yesterday';
+	if (days === -1) return 'tomorrow';
 	return new Date(t)
 		.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
 		.replace(',', '')
 		.toLowerCase();
 }
 
-/** when something was, as short as still says it: `16:07`, `yesterday at 16:07` */
+/** when something is, as short as still says it: `16:07`, `yesterday at 16:07` */
 export const moment = (t: Ms, now: Ms) =>
 	midnight(t) === midnight(now) ? time(t) : `${day(t, now)} at ${time(t)}`;
 

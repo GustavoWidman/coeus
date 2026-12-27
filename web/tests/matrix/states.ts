@@ -253,6 +253,21 @@ const unreachable = (reason: Record<string, string>): Rewrite => ({
 	set: { link: { kind: 'unreachable', since: START - 40_000, reason } }
 });
 
+const frozen = (machine: string, set: Record<string, unknown> = {}): Rewrite => ({
+	machine,
+	set: {
+		...set,
+		state: {
+			frozen: {
+				by: { kind: 'user', user: 'gustavo', host: 'altar' },
+				reason: 'benchmarks until the morning',
+				since: START - 5 * 36e5,
+				until: START + 11 * 36e5
+			}
+		}
+	}
+});
+
 export const STATES: State[] = [
 	// fleet
 	fleet('cold', 0, { net: [hold(STREAM)] }),
@@ -268,6 +283,7 @@ export const STATES: State[] = [
 	fleet('machine unreachable', 10, {
 		rewrite: [unreachable({ kind: 'failed', detail: 'connection timed out' })]
 	}),
+	fleet('machine frozen', 100, { rewrite: [frozen('altar')] }),
 	fleet('no deployment', 100, { rewrite: [{ deployments: 'none' }] }),
 	fleet('no vitals', 10, { rewrite: [{ vitals: 'none' }] }),
 	fleet('reads only', 10, { net: [hello(false)] }),
@@ -297,6 +313,9 @@ export const STATES: State[] = [
 	deployment('mid-rollout with a failure', ROLLOUT, 10, { live: 10 }),
 	deployment('all done', ROLLOUT, 95),
 	deployment('pending catch-up', ROLLOUT, 62),
+	deployment('passing a frozen machine by', ROLLOUT, 62, {
+		rewrite: [frozen('laptop-mac', { link: { kind: 'connected' } })]
+	}),
 	deployment('reading', '0000000000000000', 10, { net: [hold('**/api/deployments/*')] }),
 	deployment('forgotten', '0000000000000000', 10),
 
@@ -322,6 +341,7 @@ export const STATES: State[] = [
 			}
 		]
 	}),
+	machine('frozen', 'oracle-1', 10, { rewrite: [frozen('oracle-1')] }),
 	machine('pending boot', 'oracle-2', 10),
 	machine('reboot required', 'oracle-1', 10),
 	machine('older generations', 'lab', 10, {
@@ -368,6 +388,7 @@ export const STATES: State[] = [
 		{ click: 'dialog fieldset label:has-text("lab")' },
 		{ click: 'dialog >> role=radio[name="preview"]' }
 	]),
+	sheet('one machine frozen', [], { rewrite: [frozen('altar')] }),
 	sheet('sending', [{ net: hold(CONTROL) }, { click: 'dialog footer .btn' }, { wait: 300 }]),
 	sheet('not sent', [
 		{ net: { url: CONTROL, status: 503, body: 'no machine answers' } },

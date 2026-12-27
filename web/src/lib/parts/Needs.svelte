@@ -8,7 +8,7 @@
 	import { standing, verdict } from '#lib/derive/deployment.ts';
 	import { ago, names } from '#lib/derive/format.ts';
 	import { cause, phase, stateOf } from '#lib/derive/job.ts';
-	import { behind, reboots, status } from '#lib/derive/machine.ts';
+	import { behind, freeze, reboots, status } from '#lib/derive/machine.ts';
 	import { changes, runs, title } from '#lib/derive/source.ts';
 	import Glyph from '#lib/dial/Glyph.svelte';
 	import { href } from '#lib/nav/routes.ts';
@@ -52,7 +52,9 @@
 		const why = s.failed.map((r) => r.job && cause(r.job)).find(Boolean);
 		return { d, why, rows: s.failed, ended: s.ended ?? d.ordered_at };
 	});
-	const waiting = $derived(fleet.machines.filter((m) => reboots(m.state)));
+	const waiting = $derived(
+		fleet.machines.filter((m) => reboots(m.state) && !freeze(m.state, now.ms))
+	);
 
 	export const any = () => broken.length + waiting.length > 0 || !!preview;
 

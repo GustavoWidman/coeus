@@ -5,7 +5,7 @@
 	import { result, standing } from '#lib/derive/deployment.ts';
 	import { ago } from '#lib/derive/format.ts';
 	import type { State } from '#lib/derive/job.ts';
-	import { status } from '#lib/derive/machine.ts';
+	import { ready, status } from '#lib/derive/machine.ts';
 	import { pin, title } from '#lib/derive/source.ts';
 	import Glyph from '#lib/dial/Glyph.svelte';
 	import { go } from '#lib/nav/router.svelte.ts';
@@ -68,7 +68,7 @@
 			? [
 					{ id: 'deploy', name: 'deploy', side: 'pick what and where', run: () => sheet.open() },
 					...machines
-						.filter((m) => m.link.kind === 'connected')
+						.filter((m) => ready(m, now.ms))
 						.map((m) => ({
 							id: `deploy ${m.host}`,
 							name: `deploy to ${m.host}`,
