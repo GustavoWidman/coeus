@@ -93,6 +93,40 @@ both in unix seconds. [norn](https://github.com/GustavoWidman/norn), for
 example, only deletes a dns record the fleet shares once `committed` says the
 configuration that dropped it has rolled out.
 
+## keeping a machine still
+
+a benchmark means little when the machine switches systems halfway through it. so
+a machine can be frozen for a while:
+
+```sh
+coeus freeze desktop-nixos --for 16h --reason "upstreamer benchmarks"
+```
+
+until then it refuses every order, builds, rollbacks and reboots included, and
+doesn't catch up by itself. a rollout with `--skip-unreachable` passes it by like a
+machine that's asleep, and once the freeze ends it switches straight to the newest
+commit of the branch it follows.
+
+- jobs it took before the freeze run to their end, and `coeus freeze` returns once
+  the machine is idle.
+- a freeze always has a deadline, by the machine's own clock. it lives in
+  `/var/lib/coeus/freeze.json`, so it survives a restart and a reboot.
+- a machine has one freeze at a time. a second one is refused and told who placed
+  the first, which also keeps two benchmarks from meeting.
+- `--extend` puts the deadline of the freeze in place off, and `coeus thaw` ends
+  it. both work on anyone's.
+
+when nobody knows how long it will take, hand it the command:
+
+```sh
+coeus freeze desktop-nixos --reason "upstreamer benchmarks" -- ./bench.sh
+```
+
+that freezes the machine for ten minutes, starts the command once the machine is
+idle, and puts the deadline off every two minutes for as long as the command runs.
+then it thaws the machine and exits with the command's exit code. if `coeus` gets
+killed along the way, the machine thaws by itself within ten minutes.
+
 ## the dashboard
 
 `coeus web` watches every machine with a key that can only read, and serves the
@@ -271,11 +305,17 @@ coeus reboot lab
 
 # have machines look up the branch they follow right now
 coeus catch-up @all
+
+# keep a machine as it is for a while, for longer, or while a command runs
+coeus freeze desktop-nixos --for 16h
+coeus freeze desktop-nixos --for 4h --extend
+coeus freeze desktop-nixos -- ./bench.sh
+coeus thaw desktop-nixos
 ```
 
 `deploy` exits 0 when every job succeeded, 1 when one failed, and 2 when a
-machine could not be reached. `status`, `history`, `generations` and `doctor`
-print json with `--json`, and `coeus completions` prints your shell's
+machine could not be reached or is frozen. `status`, `history`, `generations` and
+`doctor` print json with `--json`, and `coeus completions` prints your shell's
 completions, nushell's included.
 
 ## keys
@@ -301,6 +341,8 @@ someone decides.
 - **the guard only knows whether it can still reach the machine.** a switch that
   starts every unit, keeps tailscale up and serves an empty page to all your
   users is a success as far as coeus can tell.
+- **a freeze only stops coeus.** `nixos-rebuild switch` by hand goes through as
+  ever.
 - **nothing reboots by itself.** coeus says which machine waits for a reboot,
   and `coeus reboot` does it when you say so.
 - **it adopts machines, it doesn't install them.** `coeus bootstrap` never
