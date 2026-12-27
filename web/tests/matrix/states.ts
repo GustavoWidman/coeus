@@ -409,6 +409,13 @@ export const STATES: State[] = [
 			{ scroll: 0 }
 		]
 	},
+	{
+		screen: 'orders',
+		name: 'freezing',
+		path: '/machines/altar',
+		t: 10,
+		steps: [{ click: 'button:text-is("freeze altar")' }]
+	},
 
 	// settings
 	settings('no push', push.off, { net: [{ url: '**/api/push', status: 404, body: '' }] }),
