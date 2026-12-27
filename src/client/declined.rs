@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{error::Error, fmt};
 
 use crate::common::model::Hostname;
 
@@ -16,4 +16,27 @@ impl fmt::Display for Declined {
     }
 }
 
-impl std::error::Error for Declined {}
+impl Error for Declined {}
+
+/// a daemon too old to be asked something, which it never was: a daemon drops
+/// a connection that brings a packet it does not know
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Outdated {
+    pub host: Hostname,
+    pub version: String,
+    /// what a daemon of its version does not do, after `which`
+    pub lacks: &'static str,
+}
+
+impl fmt::Display for Outdated {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            host,
+            version,
+            lacks,
+        } = self;
+        write!(formatter, "{host} runs coeus {version}, which {lacks}")
+    }
+}
+
+impl Error for Outdated {}
