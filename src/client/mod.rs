@@ -13,7 +13,7 @@ mod targets;
 #[cfg(test)]
 mod test;
 
-use std::io::ErrorKind;
+use std::{io::ErrorKind, time::Duration};
 
 use colored::Colorize;
 use eyre::{Result, eyre};
@@ -23,7 +23,7 @@ use tokio::{
     time::timeout,
 };
 
-pub use declined::Declined;
+pub use declined::{Declined, Outdated};
 pub use doctor::{Checkup, Finding, Severity};
 pub use fleet::{Fleet, FleetEvent, Link, Unreach};
 pub use origin::detect_origin;
@@ -35,13 +35,15 @@ pub use targets::Targets;
 use crate::{
     common::{
         model::{
-            Admission, CancelReport, Commit, CommitSha, Generation, HostInfo, JobSelector,
-            JobSummary, MachineView, Order, Pinned, Rejection, Vitals,
+            Admission, CancelReport, Commit, CommitSha, Freeze, FreezeId, FreezeReport, Generation,
+            HostInfo, JobSelector, JobSummary, MachineView, Order, Origin, Pinned, Rejection,
+            Vitals,
         },
         proto::{
             AttachRequest, CancelRequest, CatchUpRequest, CommitsRequest, DeployRequest,
-            GenerationsRequest, HistoryRequest, Packet, RebootRequest, ResolveRequest,
-            TerminalSize, UploadBegin, UploadChunk, VitalsRequest, WatchRequest,
+            ExtendRequest, FreezeRequest, GenerationsRequest, HistoryRequest, Packet,
+            RebootRequest, ResolveRequest, TerminalSize, ThawRequest, UploadBegin, UploadChunk,
+            VitalsRequest, WatchRequest,
         },
         stream::EncryptedStream,
     },
@@ -163,16 +165,67 @@ impl CoeusClient {
         }
     }
 
-    /// a daemon drops a connection that brings a packet it does not know
     fn require_vitals_and_commits(&self) -> Result<()> {
-        if self.host.answers_vitals_and_commits() {
+        self.require(
+            self.host.answers_vitals_and_commits(),
+            "reports neither vitals nor commits",
+        )
+    }
+
+    fn require(&self, answers: bool, lacks: &'static str) -> Result<()> {
+        if answers {
             return Ok(());
         }
-        Err(eyre!(
-            "{} runs coeus {}, which reports neither vitals nor commits",
-            self.host.hostname,
-            self.host.version
-        ))
+        Err(Outdated {
+            host: self.host.hostname.clone(),
+            version: self.host.version.clone(),
+            lacks,
+        }
+        .into())
+    }
+
+    /// has the machine refuse orders for as long as `lasts`. asking again
+    /// with the same `id` finds the freeze already there.
+    pub async fn freeze(
+        &mut self,
+        id: FreezeId,
+        by: Origin,
+        reason: Option<String>,
+        lasts: Duration,
+    ) -> Result<FreezeReport> {
+        self.require_freezes()?;
+        let request = FreezeRequest {
+            id,
+            by,
+            reason,
+            lasts,
+        };
+        match self.ask(request).await? {
+            Packet::FreezeResponse(response) => Ok(response.report),
+            other => unexpected(other),
+        }
+    }
+
+    /// has the freeze in place, or only `id`, last at least `lasts` from now
+    pub async fn extend(&mut self, id: Option<FreezeId>, lasts: Duration) -> Result<FreezeReport> {
+        self.require_freezes()?;
+        match self.ask(ExtendRequest { id, lasts }).await? {
+            Packet::FreezeResponse(response) => Ok(response.report),
+            other => unexpected(other),
+        }
+    }
+
+    /// ends the freeze in place, or only `id`, for the one that ended
+    pub async fn thaw(&mut self, id: Option<FreezeId>) -> Result<Option<Freeze>> {
+        self.require_freezes()?;
+        match self.ask(ThawRequest { id }).await? {
+            Packet::ThawResponse(response) => Ok(response.lifted),
+            other => unexpected(other),
+        }
+    }
+
+    fn require_freezes(&self) -> Result<()> {
+        self.require(self.host.answers_freezes(), "cannot be frozen")
     }
 
     pub async fn reboot(&mut self) -> Result<()> {
