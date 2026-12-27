@@ -189,6 +189,50 @@ test('a machine goes back to what it ran before', async ({ open }) => {
 	await expect(page.locator('.state').first()).toContainText(/activating|verifying|preparing/);
 });
 
+test('a machine is frozen for a while and thawed', async ({ open }) => {
+	const page = await open('/machines/altar', 70, 1);
+	await page.getByRole('button', { name: 'freeze altar' }).click();
+	const dialog = page.getByRole('dialog', { name: 'freeze altar' });
+	await dialog.getByRole('radio', { name: '12 h' }).click();
+	await dialog.getByRole('textbox', { name: 'why' }).fill('benchmarks');
+	const froze = ordered(page);
+	await dialog.getByRole('button', { name: 'freeze altar' }).click();
+	expect((await froze).postDataJSON()).toEqual({
+		kind: 'freeze',
+		host: 'altar',
+		minutes: 720,
+		reason: 'benchmarks'
+	});
+	await expect(dialog).toHaveCount(0);
+	await expect(page.locator('.state').first()).toContainText('frozen for another 12 h');
+	await expect(page.locator('header .why')).toContainText(/froze it until .*: benchmarks$/);
+	await expect(page.getByRole('button', { name: /deploy to altar/ })).toHaveCount(0);
+	await expect(act(page, 'reboot altar')).toBeDisabled();
+
+	const thawed = ordered(page);
+	await press(page, 'thaw altar', 1100);
+	expect((await thawed).postDataJSON()).toEqual({ kind: 'thaw', host: 'altar' });
+	await expect(page.getByRole('status').last()).toContainText('altar takes deployments again');
+	await expect(page.getByRole('button', { name: /deploy to altar/ })).toBeVisible();
+	await expect(act(page, 'thaw altar')).toHaveCount(0);
+});
+
+test('a frozen machine is left out of what is deployed', async ({ open }) => {
+	const page = await open('/machines/altar', 70, 1);
+	await page.getByRole('button', { name: 'freeze altar' }).click();
+	const dialog = page.getByRole('dialog', { name: 'freeze altar' });
+	await dialog.getByRole('button', { name: 'freeze altar' }).click();
+	await expect(page.locator('.state').first()).toContainText('frozen');
+	await page.locator('nav:visible a[href="/"]').last().click();
+	await page.getByRole('button', { name: 'deploy', exact: true }).first().click();
+	const sheet = page.getByRole('dialog', { name: 'deploy' });
+	const altar = sheet.locator('fieldset label', { hasText: 'altar' });
+	await expect(altar).toContainText('frozen, catches up later');
+	await expect(altar.getByRole('checkbox')).toBeDisabled();
+	await expect(altar.getByRole('checkbox')).not.toBeChecked();
+	await expect(sheet.getByRole('button', { name: 'deploy to 5 machines' })).toBeEnabled();
+});
+
 test('a fleet that takes no orders offers none', async ({ open, page }) => {
 	await page.route('**/api/hello', async (r) => {
 		const res = await r.fetch();

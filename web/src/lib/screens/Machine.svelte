@@ -2,12 +2,12 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import Act from '#lib/control/Act.svelte';
-	import { catchUp, orders, reboot, rollback } from '#lib/control/orders.svelte.ts';
+	import { catchUp, orders, reboot, rollback, thaw } from '#lib/control/orders.svelte.ts';
 	import { sheet } from '#lib/control/sheet.svelte.ts';
 	import { generations, olderJobs } from '#lib/data/past.ts';
-	import { ago, clock, day, share, short, span, time } from '#lib/derive/format.ts';
+	import { ago, clock, day, moment, share, short, span, time } from '#lib/derive/format.ts';
 	import { cause, doing, elapsed, eta, stateOf, usual, went } from '#lib/derive/job.ts';
-	import { behind, past, reboots, status } from '#lib/derive/machine.ts';
+	import { behind, freeze, past, reboots, status } from '#lib/derive/machine.ts';
 	import { also, changes, kind, origin, title } from '#lib/derive/source.ts';
 	import Gauge from '#lib/dial/Gauge.svelte';
 	import Glyph from '#lib/dial/Glyph.svelte';
@@ -31,6 +31,8 @@
 	const usually = $derived(usual(st ? past(st) : []));
 	const busy = $derived(!!st && (!!st.running || !!st.next));
 	const late = $derived(behind(st));
+	const frozen = $derived(freeze(st, now.ms));
+	let freezing = $state(false);
 
 	const older = olderJobs(host);
 	const near = $derived(st ? past(st) : []);
@@ -95,7 +97,11 @@
 			: went(job, now.ms);
 	const going = $derived(s?.word === 'rebooting');
 	/** when the machine can do as it is told, if not now */
-	const locked = $derived(busy ? 'after this job' : !awake || going ? `once ${host} is back` : '');
+	const locked = $derived.by(() => {
+		if (!awake || going) return `once ${host} is back`;
+		if (frozen) return 'once it thaws';
+		return busy ? 'after this job' : '';
+	});
 </script>
 
 {#snippet restart(label: string)}
@@ -112,12 +118,27 @@
 {#snippet offers()}
 	{#if orders.on && (awake || going)}
 		<div class="acts offers">
-			{#if reboots(st)}{@render restart('reboot')}{/if}
-			<button class="btn" disabled={!awake || going} onclick={() => sheet.open({ hosts: [host] })}>
-				deploy to {host}
-			</button>
-			{#if s?.state === 'behind'}
-				<Act act="catch up {host}" label="catch up" run={() => catchUp(host)} pending="looking" />
+			{#if frozen}
+				<Act
+					act="thaw {host}"
+					label="thaw {host}"
+					run={() => thaw(host)}
+					pending="thawing"
+					disabled={!awake || going}
+					hold
+				/>
+			{:else}
+				{#if reboots(st)}{@render restart('reboot')}{/if}
+				<button
+					class="btn"
+					disabled={!awake || going}
+					onclick={() => sheet.open({ hosts: [host] })}
+				>
+					deploy to {host}
+				</button>
+				{#if s?.state === 'behind'}
+					<Act act="catch up {host}" label="catch up" run={() => catchUp(host)} pending="looking" />
+				{/if}
 			{/if}
 		</div>
 	{/if}
@@ -169,6 +190,13 @@
 					</span>
 				</p>
 				{#if reason}<p class="sub">{reason}</p>{/if}
+				{#if frozen}
+					<p class="sub why">
+						{origin(frozen.by)} froze it until {moment(frozen.until, now.ms)}{frozen.reason
+							? `: ${frozen.reason}`
+							: ''}
+					</p>
+				{/if}
 			</div>
 			{#if !width.phone}{@render offers()}{/if}
 		</header>
@@ -287,7 +315,22 @@
 			</section>
 		{/if}
 
-		{#if orders.on && !(reboots(st) && (awake || going))}
+		{#if orders.on && !frozen}
+			<section class="block last">
+				<div>
+					<h2>freeze</h2>
+					<p class="sub">
+						Keeps deployments and reboots off {host} for a while.
+						{#if !awake || going}Possible once {host} is back.{/if}
+					</p>
+				</div>
+				<button class="btn" disabled={!awake || going} onclick={() => (freezing = true)}>
+					freeze {host}
+				</button>
+			</section>
+		{/if}
+
+		{#if orders.on && (frozen || !(reboots(st) && (awake || going)))}
 			<section class="block last">
 				<div>
 					<h2>reboot</h2>
@@ -301,6 +344,12 @@
 		{/if}
 	{/if}
 </Screen>
+
+{#if freezing && card}
+	{#await import('#lib/control/Freeze.svelte') then m}
+		<m.default {card} close={() => (freezing = false)} />
+	{/await}
+{/if}
 
 <style>
 	header {
@@ -320,6 +369,10 @@
 		gap: 32px;
 		align-items: center;
 		margin-top: 20px;
+	}
+
+	.why {
+		overflow-wrap: anywhere;
 	}
 
 	.cut {
