@@ -5,7 +5,7 @@ use crate::{
     client::{FleetEvent, Link, Unreach},
     common::model::{Action, JobState, Outcome, Platform, Rejection},
     ui::{
-        Frame,
+        Frame, Plain,
         board::{Ordering, Status, Verdict, eta},
         text,
     },
@@ -141,6 +141,27 @@ fn verdicts_cover_refusals_and_silence() {
 
     let lines = plain(&board.lines(frame(200)));
     assert!(lines[2].contains("boot is not available on darwin"));
+}
+
+#[test]
+fn a_frozen_machine_reads_as_frozen_wherever_an_order_is_followed() {
+    let mut board = order_board(&["altar"]);
+    let frozen = Ordering::Rejected(Rejection::Frozen(freeze()));
+    board.order(&host("altar"), frozen);
+
+    assert_eq!(board.verdicts().collect::<Vec<_>>(), [Verdict::Frozen]);
+    assert!(board.is_settled());
+
+    let sentence = "for another 11h20m by r3dlust@altar: upstreamer benchmarks";
+    let lines = plain(&board.lines(frame(200)));
+    assert_eq!(lines[2], format!("⊘ altar  frozen       {sentence}"));
+    assert!(lines[4].starts_with("1 frozen "), "{}", lines[4]);
+
+    let lines = plain(&Plain::default().observe(&board, NOW));
+    assert!(
+        lines[0].ends_with(&format!("altar  ⊘ frozen {sentence}")),
+        "{lines:?}"
+    );
 }
 
 #[test]

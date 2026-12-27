@@ -112,7 +112,7 @@ impl Board {
     }
 }
 
-/// how many machines run, wait, are done, failed or are out of reach
+/// how many machines run, wait, are done, failed, are out of reach or frozen
 #[derive(Default)]
 pub struct Tally {
     running: usize,
@@ -120,6 +120,7 @@ pub struct Tally {
     done: usize,
     failed: usize,
     unreached: usize,
+    frozen: usize,
 }
 
 impl Tally {
@@ -139,6 +140,7 @@ impl Tally {
             (_, Some(Verdict::Rejected | Verdict::Unreachable)) | (Status::Unreachable(_), _) => {
                 self.unreached += 1
             }
+            (_, Some(Verdict::Frozen)) => self.frozen += 1,
             (Status::Finished(_, outcome), None) if outcome.is_success() => self.done += 1,
             (Status::Finished(..), None) => self.failed += 1,
             (Status::Idle | Status::Connecting, _) => {}
@@ -154,6 +156,7 @@ impl Tally {
             (self.done, "done".green()),
             (self.failed, "failed".red()),
             (self.unreached, "unreachable".yellow()),
+            (self.frozen, "frozen".yellow()),
         ]
         .into_iter()
         .filter(|(count, _)| *count > 0)
@@ -189,7 +192,7 @@ impl Row {
             Status::Running(_) => Theme::spinner(now),
             Status::Finished(_, outcome) => Theme::outcome_glyph(outcome),
             Status::Unreachable(_) => "⊘".red().bold(),
-            Status::Rejected(_) => "⊘".yellow().bold(),
+            Status::Rejected(_) | Status::Frozen(_) => "⊘".yellow().bold(),
             Status::Connecting => "↻".bright_black(),
             Status::Idle => "·".bright_black(),
             Status::Pending { .. }
@@ -222,6 +225,12 @@ impl Row {
             Status::Rejected(rejection) => (
                 "rejected".red(),
                 describe::rejection(rejection).yellow().to_string(),
+            ),
+            Status::Frozen(freeze) => (
+                "frozen".yellow(),
+                describe::freeze_term(freeze, frame.now)
+                    .dimmed()
+                    .to_string(),
             ),
             Status::Idle => ("idle".bright_black(), self.deployed()),
             Status::Admitted(job) => ("ordered".white(), format!("job {job}").dimmed().to_string()),

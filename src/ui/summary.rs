@@ -25,6 +25,7 @@ struct Entry {
     duration: String,
     /// how to look closer, when there is a job to look at
     attach: Option<String>,
+    /// `None` for a machine that is still to get there
     success: Option<bool>,
 }
 
@@ -70,6 +71,7 @@ impl<'a> Summary<'a> {
             (Verdict::Failed, "failed"),
             (Verdict::Rejected, "rejected"),
             (Verdict::Unreachable, "unreachable"),
+            (Verdict::Frozen, "frozen"),
             (Verdict::Held, "held back"),
         ]
         .into_iter()
@@ -135,19 +137,22 @@ impl<'a> Summary<'a> {
 
         Entry {
             host: row.host.to_string(),
-            outcome: outcome(row.status()),
+            outcome: outcome(row.status(), self.now),
             source: summary.map_or(fallback_source, |summary| summary.source.to_string()),
             duration: summary
                 .and_then(|summary| summary.duration_at(self.now))
                 .map(format::duration)
                 .unwrap_or_default(),
             attach: summary.map(|summary| format!("coeus attach {} {}", row.host, summary.id)),
-            success: row.verdict().map(|verdict| verdict == Verdict::Done),
+            success: match row.verdict() {
+                None | Some(Verdict::Frozen) => None,
+                Some(verdict) => Some(verdict == Verdict::Done),
+            },
         }
     }
 }
 
-fn outcome(status: Status<'_>) -> String {
+fn outcome(status: Status<'_>, now: Timestamp) -> String {
     match status {
         Status::Finished(_, outcome) => match outcome.failure() {
             Some(failure) => format!(
@@ -159,6 +164,7 @@ fn outcome(status: Status<'_>) -> String {
         },
         Status::Rejected(rejection) => format!("rejected: {}", describe::rejection(rejection)),
         Status::Unreachable(reason) => format!("unreachable: {reason}"),
+        Status::Frozen(freeze) => describe::freeze(freeze, now),
         Status::Held => "held back".into(),
         Status::Running(job) => format!(
             "still {}",

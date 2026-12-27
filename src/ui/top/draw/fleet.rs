@@ -128,6 +128,7 @@ fn label(entry: &Entry<'_>) -> ColoredString {
         Status::Connecting => "connecting".bright_black(),
         Status::Unreachable(_) => "unreachable".red(),
         Status::Rejected(_) => "rejected".red(),
+        Status::Frozen(_) => "frozen".yellow(),
         Status::Pending { .. } | Status::Held | Status::Sending | Status::Admitted(_) => {
             "ordered".white()
         }

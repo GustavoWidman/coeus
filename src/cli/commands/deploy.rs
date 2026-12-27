@@ -79,7 +79,7 @@ pub struct DeployArgs {
     #[arg(long)]
     pub notify: bool,
 
-    /// Exit successfully even when machines could not be reached
+    /// Exit successfully even when machines are frozen or could not be reached
     #[arg(long)]
     pub skip_unreachable: bool,
 
