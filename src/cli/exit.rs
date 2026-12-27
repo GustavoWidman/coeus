@@ -13,6 +13,8 @@ pub enum Exit {
     Unreached,
     /// the user detached with ctrl-c; the jobs keep running
     Detached,
+    /// how a command that `coeus freeze` ran ended, or was kept from running
+    Code(i32),
 }
 
 impl Exit {
@@ -37,6 +39,7 @@ impl Exit {
             Self::Failed => 1,
             Self::Unreached => 2,
             Self::Detached => 130,
+            Self::Code(code) => code,
         }
     }
 }

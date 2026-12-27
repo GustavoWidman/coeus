@@ -96,6 +96,14 @@ impl Fleet {
         self
     }
 
+    /// the same fleet with only `hosts` selected
+    pub fn only(&self, hosts: Vec<Hostname>) -> Self {
+        Self {
+            targets: Targets::of(hosts),
+            ..self.clone()
+        }
+    }
+
     pub fn hosts(&self) -> &[Hostname] {
         self.targets.hosts()
     }

@@ -4,6 +4,7 @@ mod cancel;
 mod catch_up;
 mod deploy;
 mod doctor;
+mod freeze;
 mod generations;
 mod history;
 pub(crate) mod push;
@@ -11,6 +12,7 @@ mod reboot;
 pub(super) mod rollback;
 mod setup;
 mod status;
+mod thaw;
 mod top;
 mod watch;
 mod web;
@@ -21,6 +23,7 @@ pub use cancel::CancelArgs;
 pub use catch_up::CatchUpArgs;
 pub use deploy::DeployArgs;
 pub use doctor::DoctorArgs;
+pub use freeze::FreezeArgs;
 pub use generations::GenerationsArgs;
 pub use history::HistoryArgs;
 pub use push::PushArgs;
@@ -28,6 +31,7 @@ pub use reboot::RebootArgs;
 pub use rollback::RollbackArgs;
 pub use setup::{CompletionsArgs, keygen};
 pub use status::StatusArgs;
+pub use thaw::ThawArgs;
 pub use top::TopArgs;
 pub use watch::WatchArgs;
 pub use web::WebArgs;
@@ -54,6 +58,8 @@ impl Command {
             Self::History(args) => args.run(&context()?).await,
             Self::Cancel(args) => args.run(&context()?).await,
             Self::CatchUp(args) => args.run(&context()?).await,
+            Self::Freeze(args) => args.run(&context()?).await,
+            Self::Thaw(args) => args.run(&context()?).await,
             Self::Rollback(args) => args.run(&context()?).await,
             Self::Generations(args) => args.run(&context()?).await,
             Self::Reboot(args) => args.run(&context()?).await,
