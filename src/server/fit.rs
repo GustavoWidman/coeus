@@ -1,4 +1,7 @@
-use crate::common::model::{Commit, Failure, JobState, JobSummary, JobView, MachineView, Outcome};
+use crate::{
+    common::model::{Commit, Failure, JobState, JobSummary, JobView, MachineView, Outcome},
+    utils::text::clip,
+};
 
 /// bounds what goes on the wire so every packet fits one encrypted frame:
 /// failure messages and tails are clipped, the full text stays in the job log,
@@ -54,13 +57,5 @@ impl Failure {
         for line in &mut self.tail {
             clip(line, Self::LINE);
         }
-    }
-}
-
-fn clip(text: &mut String, limit: usize) {
-    if text.len() > limit {
-        let end = text.floor_char_boundary(limit);
-        text.truncate(end);
-        text.push('…');
     }
 }
