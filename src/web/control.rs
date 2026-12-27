@@ -1,5 +1,5 @@
-//! orders from the app: deployments, cancels, catch-ups, rollbacks and
-//! reboots, at `POST /control` of the sign-in site and nowhere else, so
+//! orders from the app: deployments, cancels, catch-ups, rollbacks, reboots
+//! and freezes, at `POST /control` of the sign-in site and nowhere else, so
 //! nothing that comes through cloudflared can place one, whatever it carries.
 //!
 //! one door, [Desk::admit], decides who gets in, and nothing behind it asks
@@ -66,6 +66,7 @@ use crate::{
         Source, Timestamp, valid_ref,
     },
     config::{ClientSettings, ControlSettings, Endpoint, Key},
+    ui::format,
 };
 
 /// larger than any order, and small enough to read before knowing who sends it
@@ -272,17 +273,24 @@ impl Desk {
 
     async fn carry_out(&self, asked: &Asked, peer: &Peer) -> Result<Vec<ControlResult>, String> {
         let orders = &self.orders;
+        let origin = Origin::User {
+            user: peer.login.clone(),
+            host: peer.device.clone(),
+        };
         let (host, outcome) = match asked {
-            Asked::Deploy(deploy) => {
-                let origin = Origin::User {
-                    user: peer.login.clone(),
-                    host: peer.device.clone(),
-                };
-                return self.deploy(deploy, origin).await;
-            }
+            Asked::Deploy(deploy) => return self.deploy(deploy, origin).await,
             Asked::Cancel { host, job } => (host, orders.cancel(host, *job).await),
             Asked::CatchUp { host } => (host, orders.catch_up(host).await),
             Asked::Reboot { host } => (host, orders.reboot(host).await),
+            Asked::Freeze {
+                host,
+                lasts,
+                reason,
+            } => {
+                let frozen = orders.freeze(host, origin, reason.clone(), *lasts);
+                (host, frozen.await)
+            }
+            Asked::Thaw { host } => (host, orders.thaw(host).await),
         };
         Ok(vec![ControlResult {
             host: host.clone(),
@@ -515,9 +523,24 @@ impl Ledger {
 #[derive(Debug)]
 enum Asked {
     Deploy(Deploy),
-    Cancel { host: Hostname, job: JobId },
-    CatchUp { host: Hostname },
-    Reboot { host: Hostname },
+    Cancel {
+        host: Hostname,
+        job: JobId,
+    },
+    CatchUp {
+        host: Hostname,
+    },
+    Reboot {
+        host: Hostname,
+    },
+    Freeze {
+        host: Hostname,
+        lasts: Duration,
+        reason: Option<String>,
+    },
+    Thaw {
+        host: Hostname,
+    },
 }
 
 #[derive(Debug)]
@@ -564,6 +587,21 @@ impl Asked {
             }
             ControlRequest::CatchUp { host } => return Ok(Self::CatchUp { host }),
             ControlRequest::Reboot { host } => return Ok(Self::Reboot { host }),
+            ControlRequest::Freeze { minutes: 0, .. } => {
+                bail!("a freeze has to last a while");
+            }
+            ControlRequest::Freeze {
+                host,
+                minutes,
+                reason,
+            } => {
+                return Ok(Self::Freeze {
+                    host,
+                    lasts: Duration::from_secs(60 * u64::from(minutes)),
+                    reason,
+                });
+            }
+            ControlRequest::Thaw { host } => return Ok(Self::Thaw { host }),
         };
 
         if hosts.is_empty() {
@@ -600,9 +638,11 @@ impl Asked {
     fn hosts(&self) -> &[Hostname] {
         match self {
             Self::Deploy(deploy) => &deploy.hosts,
-            Self::Cancel { host, .. } | Self::CatchUp { host } | Self::Reboot { host } => {
-                std::slice::from_ref(host)
-            }
+            Self::Cancel { host, .. }
+            | Self::CatchUp { host }
+            | Self::Reboot { host }
+            | Self::Freeze { host, .. }
+            | Self::Thaw { host } => std::slice::from_ref(host),
         }
     }
 }
@@ -623,6 +663,10 @@ impl fmt::Display for Asked {
             Self::Cancel { host, job } => write!(f, "a cancel of job {job} on {host}"),
             Self::CatchUp { host } => write!(f, "a catch-up of {host}"),
             Self::Reboot { host } => write!(f, "a reboot of {host}"),
+            Self::Freeze { host, lasts, .. } => {
+                write!(f, "a freeze of {host} for {}", format::duration(*lasts))
+            }
+            Self::Thaw { host } => write!(f, "a thaw of {host}"),
         }
     }
 }

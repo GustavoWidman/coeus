@@ -117,6 +117,16 @@ export type MachineState = {
   recent: Array<JobCard>;
   /** the newest finished job meant to change the machine, which `recent` may no longer hold: a build is only a preview, and says nothing about what the machine runs */
   last_deploy: JobCard | null;
+  /** the freeze it is under, which ends by itself: once `until` passed it is over, also on a machine that went out of reach before */
+  frozen: FreezeView | null;
+};
+
+/** a machine kept as it is: it refuses deployments, rollbacks and reboots until `until`, and catches up then */
+export type FreezeView = {
+  by: OriginView;
+  reason: string | null;
+  since: Ms;
+  until: Ms;
 };
 
 export type PlatformView = "nixos" | "darwin";
@@ -476,7 +486,9 @@ export type ControlRequest =
     }
   | { kind: "cancel"; host: Hostname; job: number }
   | { kind: "catch_up"; host: Hostname }
-  | { kind: "reboot"; host: Hostname };
+  | { kind: "reboot"; host: Hostname }
+  | { kind: "freeze"; host: Hostname; minutes: number; reason: string | null }
+  | { kind: "thaw"; host: Hostname };
 
 export type ControlSource =
   | { kind: "ref"; git_ref: string }
@@ -504,5 +516,7 @@ export type ControlOutcome =
   | { kind: "nothing" }
   | { kind: "looked_up"; rev: string }
   | { kind: "rebooting" }
+  | { kind: "frozen"; until: Ms }
+  | { kind: "thawed" }
   | { kind: "refused"; detail: string }
   | { kind: "unreachable"; detail: string };

@@ -158,6 +158,8 @@ export const parseReply = reads(
 					nothing: none,
 					looked_up: obj({ rev: str }),
 					rebooting: none,
+					frozen: obj({ until: num }),
+					thawed: none,
 					refused: obj({ detail: str }),
 					unreachable: obj({ detail: str })
 				})

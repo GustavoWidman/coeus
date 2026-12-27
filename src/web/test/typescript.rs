@@ -51,6 +51,7 @@ pub fn typescript() -> String {
         (SignedIn::docs(), SignedIn::decl(&config)),
         (MachineCard::docs(), MachineCard::decl(&config)),
         (MachineState::docs(), MachineState::decl(&config)),
+        (FreezeView::docs(), FreezeView::decl(&config)),
         (PlatformView::docs(), PlatformView::decl(&config)),
         (DaemonStateView::docs(), DaemonStateView::decl(&config)),
         (LinkView::docs(), LinkView::decl(&config)),

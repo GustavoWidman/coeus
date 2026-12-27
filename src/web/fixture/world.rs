@@ -9,6 +9,8 @@
 //! for each other, and into nothing else: a world seeded again knows only the
 //! story.
 
+use std::time::Duration;
+
 use super::{
     job::{Job, Part, Plan, SECOND, Work},
     log::Log,
@@ -19,10 +21,11 @@ use super::{
 };
 use crate::{
     common::model::{
-        Action, Admission, CancelReport, Generation, Hostname, JobId, JobState, JobSummary,
-        MachineView, Order, Origin, Outcome, Phase, Pinned, Placement, Rejection, Source,
-        Timestamp,
+        Action, Admission, CancelReport, Freeze, FreezeReport, Generation, Hostname, JobId,
+        JobState, JobSummary, MachineView, Order, Origin, Outcome, Phase, Pinned, Placement,
+        Rejection, Source, Timestamp,
     },
+    ui::describe,
     web::view::{CommitView, VitalsView},
 };
 
@@ -295,6 +298,11 @@ impl World {
                 continue;
             }
             machine.last_seen = self.now;
+            let over = |freeze: &mut Freeze| self.now >= freeze.until.0;
+            if machine.frozen.take_if(over).is_some() {
+                self.catch_up(host);
+            }
+            let machine = &mut self.machines[host];
             let running = machine.lane.running();
             let Some(mut job) = running.and_then(|id| machine.take(id)) else {
                 continue;
@@ -395,6 +403,9 @@ impl World {
                 placement: Placement::Duplicate,
             });
         }
+        if let Some(freeze) = &machine.frozen {
+            return Err(Rejection::Frozen(freeze.clone()));
+        }
         let platform = machine.info.platform;
         if !platform.supports(order.action) {
             return Err(Rejection::Unsupported {
@@ -437,18 +448,39 @@ impl World {
         latest
     }
 
-    /// reboots `host`, unless a job is changing it
-    pub fn reboot(&mut self, host: usize) -> bool {
+    /// reboots `host`, unless it is frozen or a job is changing it
+    pub fn reboot(&mut self, host: usize) -> Result<(), String> {
         /// seconds a machine is gone
         const AWAY: f64 = 20.0;
         let machine = &mut self.machines[host];
+        if let Some(freeze) = &machine.frozen {
+            return Err(describe::freeze(freeze, Timestamp(self.now)));
+        }
         let phase = machine.running().and_then(Job::phase);
         if phase.is_some_and(|phase| !phase.is_cancellable()) {
-            return false;
+            return Err("a job is activating, reboot after it finishes".into());
         }
         machine.go_down(self.now);
         self.later(AWAY, Timer::Back(host));
-        true
+        Ok(())
+    }
+
+    /// has `host` refuse orders for as long as `lasts`
+    pub fn freeze(
+        &mut self,
+        host: usize,
+        by: Origin,
+        reason: Option<String>,
+        lasts: Duration,
+    ) -> FreezeReport {
+        self.machines[host].freeze(by, reason, lasts, self.now)
+    }
+
+    /// ends the freeze of `host`, which then catches up
+    pub fn thaw(&mut self, host: usize) -> Option<Freeze> {
+        let lifted = self.machines[host].frozen.take();
+        self.catch_up(host);
+        lifted
     }
 
     /// the commit `git_ref` points at, if the flake has it
@@ -492,7 +524,8 @@ impl World {
             Timer::StartWave => {
                 let hosts = self.rollout.waves[self.rollout.wave].0.clone();
                 for host in hosts {
-                    if !self.machines[host].reachable {
+                    let machine = &self.machines[host];
+                    if !machine.reachable || machine.frozen.is_some() {
                         self.rollout.verdicts[host] = Verdict::Unreachable;
                         continue;
                     }

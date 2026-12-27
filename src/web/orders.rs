@@ -10,10 +10,11 @@ use tokio::time::timeout;
 
 use super::{fixture::Fixture, view::ControlOutcome};
 use crate::{
-    client::{AttachmentEvent, CoeusClient, Declined, Fleet, Unreach},
+    client::{AttachmentEvent, CoeusClient, Declined, Fleet, Outdated, Unreach},
     common::model::{
-        Admission, CancelReport, Hostname, JobId, JobSelector, JobState, JobSummary, Order,
-        OrderId, Pinned, Placement, Source,
+        Admission, CancelReport, Freeze, FreezeId, FreezeReport, Hostname, JobId, JobSelector,
+        JobState, JobSummary, Order, OrderId, Origin, Pinned, Placement, Rejection, Source,
+        Timestamp,
     },
     ui::describe,
 };
@@ -136,6 +137,7 @@ impl Orders {
                     known.unwrap_or_else(|error| self.failed(error))
                 }
             },
+            Ok(Err(Rejection::Frozen(freeze))) => self.taken(&freeze),
             Ok(Err(rejection)) => ControlOutcome::Refused {
                 detail: describe::rejection(&rejection),
             },
@@ -197,6 +199,67 @@ impl Orders {
         }
     }
 
+    /// has `host` refuse orders for as long as `lasts`
+    pub async fn freeze(
+        &self,
+        host: &Hostname,
+        by: Origin,
+        reason: Option<String>,
+        lasts: Duration,
+    ) -> ControlOutcome {
+        let report = match self {
+            Self::Live(fleet) => {
+                ask(fleet, host, ANSWER, |mut client| async move {
+                    client.freeze(FreezeId::random(), by, reason, lasts).await
+                })
+                .await
+            }
+            Self::Fixture(fixture) => fixture.freeze(host, by, reason, lasts).await,
+        };
+        match report {
+            Ok(FreezeReport::Frozen(freeze)) => ControlOutcome::Frozen {
+                until: freeze.until,
+            },
+            Ok(FreezeReport::Taken(freeze)) => self.taken(&freeze),
+            Ok(FreezeReport::Gone) => ControlOutcome::Refused {
+                detail: "it is not frozen".into(),
+            },
+            Err(error) => self.failed(error),
+        }
+    }
+
+    /// ends the freeze `host` is under, whoever placed it
+    pub async fn thaw(&self, host: &Hostname) -> ControlOutcome {
+        let lifted = match self {
+            Self::Live(fleet) => {
+                ask(fleet, host, ANSWER, |mut client| async move {
+                    client.thaw(None).await
+                })
+                .await
+            }
+            Self::Fixture(fixture) => fixture.thaw(host).await,
+        };
+        match lifted {
+            Ok(_) => ControlOutcome::Thawed,
+            Err(error) => self.failed(error),
+        }
+    }
+
+    /// what a machine under `freeze` answers
+    fn taken(&self, freeze: &Freeze) -> ControlOutcome {
+        ControlOutcome::Refused {
+            detail: describe::freeze(freeze, self.now()),
+        }
+    }
+
+    /// the time where the machines are
+    fn now(&self) -> Timestamp {
+        match self {
+            Self::Live(_) => Timestamp::now(),
+            Self::Fixture(fixture) => fixture.now(),
+        }
+    }
+
     /// the machine's job for an order it took before, refused if that order
     /// was for something else
     async fn known(&self, host: &Hostname, id: JobId, order: &Order) -> Result<ControlOutcome> {
@@ -252,8 +315,14 @@ impl Orders {
         Ok(view.await?.running.map(|running| running.summary.id))
     }
 
-    /// a machine that answered said no; anything else is one out of reach
+    /// a machine that answered said no, and one too old to be asked was
+    /// reached all the same; anything else is one out of reach
     fn failed(&self, error: eyre::Report) -> ControlOutcome {
+        if let Some(Outdated { version, lacks, .. }) = error.downcast_ref() {
+            return ControlOutcome::Refused {
+                detail: format!("it runs coeus {version}, which {lacks}"),
+            };
+        }
         let error = match error.downcast::<Declined>() {
             Ok(declined) => {
                 return ControlOutcome::Refused {
@@ -262,10 +331,10 @@ impl Orders {
             }
             Err(error) => error,
         };
-        let detail = match (Unreach::of(error), self) {
+        let detail = match Unreach::of(error) {
             // told by the clock the machine was last seen on
-            (Unreach::Offline(offline), Self::Fixture(fixture)) => offline.describe(fixture.now()),
-            (unreach, _) => unreach.to_string(),
+            Unreach::Offline(offline) => offline.describe(self.now()),
+            unreach => unreach.to_string(),
         };
         ControlOutcome::Unreachable { detail }
     }

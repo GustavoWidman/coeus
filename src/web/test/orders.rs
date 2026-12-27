@@ -162,6 +162,59 @@ async fn the_commit_that_breaks_zfs_breaks_it_again() {
 }
 
 #[tokio::test]
+async fn a_frozen_machine_sits_the_rollout_out_and_catches_up_after() {
+    let (_, router) = simulated();
+    seek(&router, 1.0).await;
+    let freeze = json!({ "kind": "freeze", "host": "altar", "minutes": 1, "reason": "benchmarks" });
+    let until = START + 61_000;
+    assert_eq!(
+        outcome(&router, freeze.clone()).await,
+        json!({ "kind": "frozen", "until": until })
+    );
+    let frozen = &state(&router, "altar").await["frozen"];
+    assert_eq!(frozen["until"], until);
+    assert_eq!(frozen["reason"], "benchmarks");
+    assert_eq!(frozen["by"]["user"], Fixture::viewer().login);
+
+    let order = place(ORDER, "altar", commit(RELEASE), "switch");
+    for refused in [order, on("reboot", "altar"), freeze] {
+        let answer = outcome(&router, refused).await;
+        assert_eq!(answer["kind"], "refused");
+        let detail = answer["detail"].as_str().unwrap();
+        assert!(detail.starts_with("frozen for another 1m"), "{detail}");
+    }
+
+    // the wave it belongs to starts at 37.5
+    seek(&router, 60.0).await;
+    let altar = state(&router, "altar").await;
+    assert_eq!(altar["recent"][0]["id"], 42);
+    assert_eq!(
+        (&altar["running"], &altar["next"]),
+        (&Value::Null, &Value::Null)
+    );
+
+    seek(&router, 64.0).await;
+    let altar = state(&router, "altar").await;
+    assert_eq!(altar["frozen"], Value::Null);
+    assert_eq!(altar["running"]["id"], 43);
+    assert_eq!(altar["running"]["origin"]["kind"], "follow");
+}
+
+#[tokio::test]
+async fn a_thawed_machine_catches_up_at_once() {
+    let (_, router) = simulated();
+    seek(&router, 1.0).await;
+    let freeze = json!({ "kind": "freeze", "host": "altar", "minutes": 960, "reason": null });
+    assert_eq!(outcome(&router, freeze).await["kind"], "frozen");
+    let thawed = json!({ "kind": "thawed" });
+    assert_eq!(outcome(&router, on("thaw", "altar")).await, thawed);
+    let altar = state(&router, "altar").await;
+    assert_eq!(altar["frozen"], Value::Null);
+    assert_eq!(altar["next"]["origin"]["kind"], "follow");
+    assert_eq!(outcome(&router, on("thaw", "altar")).await, thawed);
+}
+
+#[tokio::test]
 async fn a_rollback_goes_back_and_holds_the_machine_there() {
     let (_, router) = simulated();
     seek(&router, 0.0).await;

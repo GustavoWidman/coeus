@@ -309,7 +309,8 @@
               "attempt": 1,
               "phases": [],
               "diff": null
-            }
+            },
+            "frozen": null
           }
         },
         {
@@ -394,7 +395,8 @@
               "attempt": 1,
               "phases": [],
               "diff": null
-            }
+            },
+            "frozen": null
           }
         },
         {
@@ -475,6 +477,16 @@
               "attempt": 1,
               "phases": [],
               "diff": null
+            },
+            "frozen": {
+              "by": {
+                "kind": "user",
+                "user": "r3dlust",
+                "host": "altar"
+              },
+              "reason": "benchmarks",
+              "since": 1800000070000,
+              "until": 1800086400000
             }
           }
         },
@@ -524,7 +536,8 @@
             },
             "next": null,
             "recent": [],
-            "last_deploy": null
+            "last_deploy": null,
+            "frozen": null
           }
         },
         {
@@ -564,7 +577,8 @@
             "running": null,
             "next": null,
             "recent": [],
-            "last_deploy": null
+            "last_deploy": null,
+            "frozen": null
           }
         },
         {
@@ -619,7 +633,8 @@
             },
             "next": null,
             "recent": [],
-            "last_deploy": null
+            "last_deploy": null,
+            "frozen": null
           }
         },
         {
@@ -704,7 +719,8 @@
               "attempt": 1,
               "phases": [],
               "diff": null
-            }
+            },
+            "frozen": null
           }
         },
         {
@@ -2668,6 +2684,16 @@
       {
         "kind": "reboot",
         "host": "lab"
+      },
+      {
+        "kind": "freeze",
+        "host": "lab",
+        "minutes": 960,
+        "reason": "benchmarks"
+      },
+      {
+        "kind": "thaw",
+        "host": "lab"
       }
     ],
     "reply": {
@@ -2725,6 +2751,19 @@
           "host": "lab",
           "outcome": {
             "kind": "rebooting"
+          }
+        },
+        {
+          "host": "lab",
+          "outcome": {
+            "kind": "frozen",
+            "until": 1800086400000
+          }
+        },
+        {
+          "host": "lab",
+          "outcome": {
+            "kind": "thawed"
           }
         },
         {

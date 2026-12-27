@@ -187,6 +187,10 @@ fn reboot(host: &str) -> Value {
     json!({ "kind": "reboot", "host": host })
 }
 
+fn freeze(host: &str, minutes: u32) -> Value {
+    json!({ "kind": "freeze", "host": host, "minutes": minutes, "reason": "benchmarks" })
+}
+
 fn started(job: u64) -> Value {
     json!({ "kind": "started", "job": job })
 }
@@ -445,6 +449,7 @@ async fn an_order_that_makes_no_sense_is_turned_away() {
 
     for (router, order) in [
         (&router, reboot("nowhere")),
+        (&router, freeze("lab", 0)),
         (&router, deploy(ORDER, &["lab", "nowhere"], commit(REV))),
         (&router, deploy(ORDER, &[], commit(REV))),
         (&router, deploy(ORDER, &["lab", "lab"], commit(REV))),
@@ -734,6 +739,66 @@ async fn a_job_is_cancelled_until_it_activates() {
     let rebooting = rig.outcomes(&router, &reboot("lab")).await;
     assert_eq!(rebooting[0]["kind"], "refused", "{rebooting:?}");
     assert_eq!(rebooted(&lab).await, 0);
+    lab.stop();
+}
+
+#[tokio::test]
+async fn a_frozen_machine_takes_nothing_until_it_is_thawed() {
+    let mut rig = Rig::new();
+    let harness = Harness::versioned(tempfile::tempdir().unwrap(), "0.24.0").await;
+    let lab = rig.join("lab", harness).await;
+    let router = rig.serving();
+    let place = deploy(ORDER, &["lab"], commit(REV));
+
+    let outcomes = rig.outcomes(&router, &freeze("lab", 240)).await;
+    let view = lab.harness.until(|view| view.frozen.is_some()).await;
+    let frozen = view.frozen.unwrap();
+    assert_eq!(
+        outcomes,
+        [json!({ "kind": "frozen", "until": frozen.until })]
+    );
+    let Peer { login, device, .. } = phone();
+    let by = Origin::User {
+        user: login,
+        host: device,
+    };
+    assert_eq!(frozen.by, by);
+    assert_eq!(frozen.reason.as_deref(), Some("benchmarks"));
+    let lasts = frozen.since.until(frozen.until);
+    assert_eq!(lasts, Duration::from_secs(4 * 60 * 60));
+
+    for order in [&place, &reboot("lab"), &freeze("lab", 5)] {
+        let outcomes = rig.outcomes(&router, order).await;
+        assert_eq!(outcomes[0]["kind"], "refused", "{order}: {outcomes:?}");
+        let detail = outcomes[0]["detail"].as_str().unwrap();
+        assert!(detail.starts_with("frozen for another "), "{detail}");
+        assert!(detail.ends_with(": benchmarks"), "{detail}");
+    }
+    assert_eq!(jobs(&lab).await, []);
+    assert_eq!(rebooted(&lab).await, 0);
+
+    // thawing a machine that is not frozen leaves it as it should be
+    let thaw = json!({ "kind": "thaw", "host": "lab" });
+    for _ in 0..2 {
+        let outcomes = rig.outcomes(&router, &thaw).await;
+        assert_eq!(outcomes, [json!({ "kind": "thawed" })]);
+    }
+    assert_eq!(rig.outcomes(&router, &place).await, [started(1)]);
+    lab.stop();
+}
+
+#[tokio::test]
+async fn a_machine_too_old_to_freeze_says_which_coeus_it_runs() {
+    let mut rig = Rig::new();
+    let harness = Harness::versioned(tempfile::tempdir().unwrap(), "0.23.5").await;
+    let lab = rig.join("lab", harness).await;
+    assert_eq!(
+        rig.outcomes(&rig.serving(), &freeze("lab", 60)).await,
+        [json!({
+            "kind": "refused",
+            "detail": "it runs coeus 0.23.5, which cannot be frozen"
+        })]
+    );
     lab.stop();
 }
 

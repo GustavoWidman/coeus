@@ -144,6 +144,20 @@ pub struct MachineState {
     /// may no longer hold: a build is only a preview, and says nothing about
     /// what the machine runs
     pub last_deploy: Option<JobCard>,
+    /// the freeze it is under, which ends by itself: once `until` passed it
+    /// is over, also on a machine that went out of reach before
+    pub frozen: Option<FreezeView>,
+}
+
+/// a machine kept as it is: it refuses deployments, rollbacks and reboots
+/// until `until`, and catches up then
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct FreezeView {
+    pub by: OriginView,
+    pub reason: Option<String>,
+    pub since: Timestamp,
+    pub until: Timestamp,
 }
 
 /// how hard a machine works, read every few seconds while a browser watches
@@ -693,6 +707,16 @@ pub enum ControlRequest {
     Reboot {
         host: Hostname,
     },
+    /// has a machine refuse orders for this long
+    Freeze {
+        host: Hostname,
+        minutes: u32,
+        reason: Option<String>,
+    },
+    /// ends the freeze a machine is under, whoever placed it
+    Thaw {
+        host: Hostname,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -766,6 +790,12 @@ pub enum ControlOutcome {
         rev: String,
     },
     Rebooting,
+    /// it takes no orders until then
+    Frozen {
+        until: Timestamp,
+    },
+    /// it takes orders again, or did all along
+    Thawed,
     /// the machine said no
     Refused {
         detail: String,
