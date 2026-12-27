@@ -127,6 +127,9 @@ idle, and puts the deadline off every two minutes for as long as the command run
 then it thaws the machine and exits with the command's exit code. if `coeus` gets
 killed along the way, the machine thaws by itself within ten minutes.
 
+the dashboard says who froze a machine and until when, and freezes and thaws one
+itself if you let it [give orders](docs/dashboard.md#orders).
+
 ## the dashboard
 
 `coeus web` watches every machine with a key that can only read, and serves the
