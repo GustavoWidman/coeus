@@ -106,6 +106,29 @@
     machine.succeed("coeus status @test")
     machine.succeed("coeus doctor loopback")
 
+    def frozen():
+        return json.loads(machine.succeed("coeus status loopback --json"))[0]["view"]["frozen"]
+
+    # a machine frozen for a command refuses orders while it runs. it thaws
+    # afterwards, and the command's exit code comes back
+    order = f"coeus deploy loopback --rev {'0' * 40} --build --detach"
+    code, _ = machine.execute(
+        f"coeus freeze loopback --reason benchmarks -- sh -c '{order} > /tmp/refused; exit 7'"
+    )
+    assert code == 7, code
+    refused = machine.succeed("cat /tmp/refused")
+    assert "frozen for another" in refused and "benchmarks" in refused, refused
+    assert frozen() is None, frozen()
+
+    # one frozen for a while refuses to reboot as well, and a rollout that
+    # skips what is out of reach skips it
+    machine.succeed("coeus freeze loopback --for 1h --reason benchmarks")
+    refused = machine.fail(f"{order} 2>&1")
+    assert "frozen for another" in refused, refused
+    machine.succeed(f"{order} --skip-unreachable")
+    refused = machine.fail("coeus reboot loopback --yes 2>&1")
+    assert "frozen for another" in refused, refused
+
     # a lookup publishes where the followed ref points, readable by everyone
     machine.succeed(
         "git init --quiet --initial-branch deployed /var/fleet",
@@ -215,6 +238,12 @@
         notification = each["message"]["notification"]
         assert notification["title"] == "coeus test \u00b7 from machine", notification
         assert notification["navigate"] == "https://coeus.example.com/", notification
+
+    # still frozen after both restarts, it saw the followed ref and ordered
+    # nothing. thawed, it catches up
+    assert frozen()["reason"] == "benchmarks", frozen()
+    assert json.loads(machine.succeed("coeus history loopback --json")) == []
+    machine.succeed("coeus thaw loopback")
 
     # the commit the machine caught up with is no system of it, so every try
     # fails to evaluate it. the first two say nothing, as the next might work;
