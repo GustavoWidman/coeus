@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use eyre::{Result, eyre};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -6,8 +6,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use super::{Host, Snapshots, actor::Command};
 use crate::{
     common::model::{
-        Admission, CancelReport, Commit, CommitSha, Generation, HostInfo, JobSelector, JobSummary,
-        MachineView, Order, Pinned, Rejection, Vitals,
+        Admission, CancelReport, Commit, CommitSha, Freeze, FreezeId, FreezeReport, Generation,
+        HostInfo, JobSelector, JobSummary, MachineView, Order, Origin, Pinned, Rejection, Vitals,
     },
     job::{JobDir, JobStore},
     nix::FlakeRepo,
@@ -77,6 +77,40 @@ impl<H: Host> EngineHandle<H> {
         let (reply, answer) = oneshot::channel();
         self.send(Command::CatchUp { reply }).await?;
         Ok(answer.await?)
+    }
+
+    /// has the machine refuse orders for as long as `lasts`
+    pub async fn freeze(
+        &self,
+        id: FreezeId,
+        by: Origin,
+        reason: Option<String>,
+        lasts: Duration,
+    ) -> Result<FreezeReport> {
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::Freeze {
+            id,
+            by,
+            reason,
+            lasts,
+            reply,
+        })
+        .await?;
+        answer.await?
+    }
+
+    /// has the freeze in place, or only `id`, last at least `lasts` from now
+    pub async fn extend(&self, id: Option<FreezeId>, lasts: Duration) -> Result<FreezeReport> {
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::Extend { id, lasts, reply }).await?;
+        answer.await?
+    }
+
+    /// ends the freeze in place, or only `id`, returning the one that ended
+    pub async fn thaw(&self, id: Option<FreezeId>) -> Result<Option<Freeze>> {
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::Thaw { id, reply }).await?;
+        answer.await?
     }
 
     /// the machine's view, updated after every change
