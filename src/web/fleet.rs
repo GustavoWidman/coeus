@@ -606,18 +606,29 @@ fn jobs(state: &MachineState) -> impl Iterator<Item = &JobCard> {
 /// whether two views of a machine differ in nothing but the running job's
 /// numbers
 fn only_numbers(known: &MachineView, new: &MachineView) -> bool {
-    let running = match (&known.running, &new.running) {
+    // named one by one, so that a field a view gains has to be named here
+    let MachineView {
+        host,
+        system,
+        daemon,
+        running,
+        next,
+        recent,
+        frozen,
+    } = known;
+    let runs_on = match (running, &new.running) {
         (Some(known), Some(new)) => {
             known.summary == new.summary && known.phase_started_at == new.phase_started_at
         }
         (known, new) => known.is_none() && new.is_none(),
     };
-    running
-        && known.host == new.host
-        && known.system == new.system
-        && known.daemon == new.daemon
-        && known.next == new.next
-        && known.recent == new.recent
+    runs_on
+        && *host == new.host
+        && *system == new.system
+        && *daemon == new.daemon
+        && *next == new.next
+        && *recent == new.recent
+        && *frozen == new.frozen
 }
 
 /// whether two states of a machine differ only in when it was seen

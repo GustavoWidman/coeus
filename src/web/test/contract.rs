@@ -14,12 +14,13 @@ use super::{
     session::Browser,
     signin, succeeded,
     typescript::{literals, names, typescript},
+    user,
 };
 use crate::{
     common::model::{
-        Action, AttachFrame, ClosureDiff, DaemonState, Failure, JobEvent, JobId, JobState,
-        JobSummary, Origin, Outcome, PackageChange, Phase, Platform, Progress, Source, Stamped,
-        Tally, Timestamp,
+        Action, AttachFrame, ClosureDiff, DaemonState, Failure, Freeze, FreezeId, JobEvent, JobId,
+        JobState, JobSummary, Origin, Outcome, PackageChange, Phase, Platform, Progress, Source,
+        Stamped, Tally, Timestamp,
     },
     web::{derive, signin::SignIn, transcript::Transcript, view::*},
 };
@@ -183,6 +184,13 @@ fn fleet() -> (Vec<MachineCard>, LiveProgress) {
     let mut altar = machine("altar", vec![release(30, 0xa1, 6_000, succeeded())]);
     altar.host.platform = Platform::Darwin;
     altar.host.system = "aarch64-darwin".into();
+    altar.frozen = Some(Freeze {
+        id: FreezeId(0xf1),
+        by: user(),
+        reason: Some("benchmarks".into()),
+        since: Timestamp(ORDERED.0 + 70_000),
+        until: Timestamp(ORDERED.0 + DAY),
+    });
     let activating = JobState::Running {
         phase: Phase::Activating,
     };
@@ -470,6 +478,10 @@ fn control() -> Control {
             rev: RELEASE.into(),
         },
         ControlOutcome::Rebooting,
+        ControlOutcome::Frozen {
+            until: Timestamp(ORDERED.0 + DAY),
+        },
+        ControlOutcome::Thawed,
         ControlOutcome::Refused {
             detail: "the key may only read".into(),
         },
@@ -512,6 +524,12 @@ fn control() -> Control {
             },
             ControlRequest::CatchUp { host: host("mini") },
             ControlRequest::Reboot { host: host("lab") },
+            ControlRequest::Freeze {
+                host: host("lab"),
+                minutes: 960,
+                reason: Some("benchmarks".into()),
+            },
+            ControlRequest::Thaw { host: host("lab") },
         ],
         reply: ControlReply {
             results: results

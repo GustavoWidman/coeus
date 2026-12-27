@@ -23,6 +23,13 @@ describe('parseFleetEvent', () => {
 		expect(parsed.machines[0]).not.toHaveProperty('mood');
 	});
 
+	test('reads a server older than freezes as a fleet with none', () => {
+		const event = snapshot();
+		for (const machine of event.machines) if (machine.state) delete machine.state.frozen;
+		const parsed = parseFleetEvent(JSON.stringify(event)) as any;
+		expect(parsed.machines[0].state.frozen).toBeNull();
+	});
+
 	test.each([
 		['an unknown kind', (e: any) => (e.kind = 'gossip')],
 		['a missing field', (e: any) => delete e.machines[0].link],

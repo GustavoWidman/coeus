@@ -8,17 +8,17 @@ use super::{
     jobs::Facts,
     view::{
         ActionView, CommitView, DaemonStateView, DeploymentRow, DeploymentView, DiffSummary,
-        DiffView, FleetChangeView, FollowView, JobCard, JobStateView, LinkView, LiveProgress,
-        MachineCard, MachineState, OriginView, OutcomeView, PackageChangeView, PhaseView,
-        PinnedView, PlatformView, SourceView, TallyView, UnreachView, Verdict, VitalsView,
-        WaveView,
+        DiffView, FleetChangeView, FollowView, FreezeView, JobCard, JobStateView, LinkView,
+        LiveProgress, MachineCard, MachineState, OriginView, OutcomeView, PackageChangeView,
+        PhaseView, PinnedView, PlatformView, SourceView, TallyView, UnreachView, Verdict,
+        VitalsView, WaveView,
     },
 };
 use crate::{
     client::{Link, Unreach},
     common::model::{
-        Action, ClosureDiff, Commit, DaemonState, Follow, Hostname, JobState, JobSummary, JobView,
-        MachineView, Origin, Outcome, Phase, Platform, Source, Tally, Timestamp, Vitals,
+        Action, ClosureDiff, Commit, DaemonState, Follow, Freeze, Hostname, JobState, JobSummary,
+        JobView, MachineView, Origin, Outcome, Phase, Platform, Source, Tally, Timestamp, Vitals,
     },
 };
 
@@ -68,6 +68,7 @@ pub fn state(view: &MachineView, seen_at: Timestamp) -> MachineState {
             .iter()
             .find(|job| job.action.deploys())
             .map(JobCard::from),
+        frozen: view.frozen.as_ref().map(FreezeView::from),
     }
 }
 
@@ -503,6 +504,17 @@ impl From<&Follow> for FollowView {
             }),
             paused: follow.paused,
             behind: None,
+        }
+    }
+}
+
+impl From<&Freeze> for FreezeView {
+    fn from(freeze: &Freeze) -> Self {
+        Self {
+            by: OriginView::from(&freeze.by),
+            reason: freeze.reason.clone(),
+            since: freeze.since,
+            until: freeze.until,
         }
     }
 }

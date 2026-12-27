@@ -2,7 +2,7 @@
 //! jobs in its lane. where a job goes, what the machine counts as deployed
 //! and when it catches up are the engine's own rules.
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, time::Duration};
 
 use super::{
     flake::{System, commit},
@@ -13,8 +13,9 @@ use super::{
 };
 use crate::{
     common::model::{
-        DaemonState, FdaStatus, Follow, Generation, HostInfo, JobEvent, JobId, JobState,
-        JobSummary, MachineView, Outcome, Pinned, Platform, Source, SystemInfo, Timestamp,
+        DaemonState, FdaStatus, Follow, Freeze, FreezeId, FreezeReport, Generation, HostInfo,
+        JobEvent, JobId, JobState, JobSummary, MachineView, Origin, Outcome, Pinned, Platform,
+        Source, SystemInfo, Timestamp,
     },
     engine::{SystemFacts, follow, lane::Lane, tries},
     platform::running,
@@ -45,6 +46,7 @@ pub struct Machine {
     /// whether it looked up the ref it follows, and so catches up with it
     /// whenever it is idle and behind. the story's machines wait to be told
     looks: bool,
+    pub frozen: Option<Freeze>,
     pub lane: Lane,
     /// the jobs its lane holds
     pub live: Vec<Job>,
@@ -87,6 +89,7 @@ impl Machine {
             deployed: Some(shelf.deployed.clone()),
             paused: false,
             looks: false,
+            frozen: None,
             lane: Lane::Idle,
             live: Vec::new(),
             done: Vec::new(),
@@ -274,9 +277,35 @@ impl Machine {
         self.latest()
     }
 
+    /// refuses orders from `now` on, unless it does already. once that ends
+    /// it catches up by itself
+    pub fn freeze(
+        &mut self,
+        by: Origin,
+        reason: Option<String>,
+        lasts: Duration,
+        now: i64,
+    ) -> FreezeReport {
+        if let Some(freeze) = &self.frozen {
+            return FreezeReport::Taken(freeze.clone());
+        }
+        let since = Timestamp(now);
+        let freeze = Freeze {
+            id: FreezeId(now as u64),
+            by,
+            reason: reason.filter(|reason| !reason.is_empty()),
+            since,
+            until: since.after(lasts),
+        };
+        self.looks = true;
+        self.frozen = Some(freeze.clone());
+        FreezeReport::Frozen(freeze)
+    }
+
     /// what it deploys now to catch up by itself, if it is behind
     pub fn behind(&self, now: i64) -> Option<Source> {
-        if !self.looks || !self.reachable || self.lane != Lane::Idle {
+        let still = self.frozen.is_some() || self.lane != Lane::Idle;
+        if !self.looks || !self.reachable || still {
             return None;
         }
         let recent = self.recent();
@@ -318,7 +347,7 @@ impl Machine {
             running: running.map(|job| job.view.clone()),
             next: next.map(|job| job.summary().clone()),
             recent: self.recent().into(),
-            frozen: None,
+            frozen: self.frozen.clone(),
         }
     }
 

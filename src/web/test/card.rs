@@ -1,16 +1,16 @@
-use super::{ORDERED, SHA, git, host, job, view};
+use super::{ORDERED, SHA, git, host, job, user, view};
 use crate::{
     client::{Link, Offline, Unreach},
     common::model::{
-        ClosureDiff, Failure, Follow, JobId, JobState, JobView, Origin, Outcome, PackageChange,
-        Phase, Pinned, Platform, Progress, Tally, Timestamp,
+        ClosureDiff, Failure, Follow, Freeze, FreezeId, JobId, JobState, JobView, Origin, Outcome,
+        PackageChange, Phase, Pinned, Platform, Progress, Tally, Timestamp,
     },
     web::{
         derive,
         view::{
-            ActionView, DaemonStateView, DiffSummary, FollowView, JobCard, JobStateView, LinkView,
-            LiveProgress, MachineState, OriginView, OutcomeView, PhaseView, PinnedView,
-            PlatformView, SourceView, TallyView, UnreachView,
+            ActionView, DaemonStateView, DiffSummary, FollowView, FreezeView, JobCard,
+            JobStateView, LinkView, LiveProgress, MachineState, OriginView, OutcomeView, PhaseView,
+            PinnedView, PlatformView, SourceView, TallyView, UnreachView,
         },
     },
 };
@@ -111,6 +111,13 @@ fn a_machine_keeps_its_jobs_where_its_daemon_put_them() {
         job(61, 8, 0, JobState::Finished(Outcome::Failed(failure))),
         superseded,
     ];
+    machine.frozen = Some(Freeze {
+        id: FreezeId(9),
+        by: user(),
+        reason: Some("benchmarks".into()),
+        since: ORDERED,
+        until: Timestamp(ORDERED.0 + 60_000),
+    });
 
     let mut running = card(
         62,
@@ -179,6 +186,15 @@ fn a_machine_keeps_its_jobs_where_its_daemon_put_them() {
             next: Some(card(63, "0000000000000009", JobStateView::Queued, false)),
             recent: vec![failed.clone(), github],
             last_deploy: Some(failed),
+            frozen: Some(FreezeView {
+                by: OriginView::User {
+                    user: "r3dlust".into(),
+                    host: "altar".into(),
+                },
+                reason: Some("benchmarks".into()),
+                since: ORDERED,
+                until: Timestamp(ORDERED.0 + 60_000),
+            }),
         }
     );
 }

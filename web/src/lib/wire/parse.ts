@@ -9,6 +9,7 @@ import type {
 	DeploymentView,
 	FleetEvent,
 	FollowView,
+	FreezeView,
 	Hostname,
 	JobCard,
 	JobStateView,
@@ -57,7 +58,7 @@ export const nullable =
 	(v, at) =>
 		v === null ? null : p(v, at);
 
-/** a field the server leaves out when it says nothing */
+/** a field the server leaves out when it says nothing, or because it is older than the field */
 export const optional =
 	<T>(p: Parser<T>, otherwise: T): Parser<T> =>
 	(v, at) =>
@@ -183,6 +184,8 @@ const follow = obj<FollowView>({
 	behind: nullable(num)
 });
 
+const freeze = obj<FreezeView>({ by: origin, reason: nullable(str), since: num, until: num });
+
 const state = obj<MachineState>({
 	seen_at: num,
 	platform: oneOf('nixos', 'darwin'),
@@ -198,7 +201,8 @@ const state = obj<MachineState>({
 	running: nullable(job),
 	next: nullable(job),
 	recent: list(job),
-	last_deploy: nullable(job)
+	last_deploy: nullable(job),
+	frozen: optional(nullable(freeze), null)
 });
 
 const machine = obj<MachineCard>({ host, link, state: nullable(state) });

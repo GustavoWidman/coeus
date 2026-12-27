@@ -59,8 +59,8 @@ use super::{
 use crate::{
     client::{AttachmentEvent, Declined, FleetEvent, Link, Offline, Unreach},
     common::model::{
-        Admission, AttachFrame, CancelReport, Generation, Hostname, JobId, JobState, JobSummary,
-        MachineView, Order, Pinned, Rejection, Timestamp,
+        Admission, AttachFrame, CancelReport, Freeze, FreezeReport, Generation, Hostname, JobId,
+        JobState, JobSummary, MachineView, Order, Origin, Pinned, Rejection, Timestamp,
     },
     config::Key,
 };
@@ -343,15 +343,28 @@ impl Fixture {
     }
 
     pub async fn reboot(&self, host: &Hostname) -> Result<()> {
-        self.ask(host, |world, at| match world.reboot(at) {
-            true => Ok(()),
-            false => Err(Declined {
-                host: host.clone(),
-                message: "a job is activating, reboot after it finishes".into(),
-            }
-            .into()),
+        self.ask(host, |world, at| {
+            world.reboot(at).map_err(|message| {
+                let host = host.clone();
+                Declined { host, message }.into()
+            })
         })
         .await
+    }
+
+    pub async fn freeze(
+        &self,
+        host: &Hostname,
+        by: Origin,
+        reason: Option<String>,
+        lasts: Duration,
+    ) -> Result<FreezeReport> {
+        self.ask(host, |world, at| Ok(world.freeze(at, by, reason, lasts)))
+            .await
+    }
+
+    pub async fn thaw(&self, host: &Hostname) -> Result<Option<Freeze>> {
+        self.ask(host, |world, at| Ok(world.thaw(at))).await
     }
 
     /// the commit `git_ref` points at, from the first of `hosts` that can

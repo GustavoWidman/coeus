@@ -83,6 +83,7 @@ export const state = (over: Partial<MachineState> = {}): MachineState => ({
 	next: null,
 	recent: [finished(60, { kind: 'succeeded' }, T - 2 * 3_600_000)],
 	last_deploy: finished(60, { kind: 'succeeded' }, T - 2 * 3_600_000),
+	frozen: null,
 	...over
 });
 

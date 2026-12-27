@@ -4,7 +4,7 @@
  * between here and there can change or repeat one.
  */
 import { b64url, device } from '#lib/auth/device.ts';
-import { short } from '#lib/derive/format.ts';
+import { moment, short } from '#lib/derive/format.ts';
 import { fleet } from '#lib/stream/fleet.svelte.ts';
 import { now } from '#lib/time/now.svelte.ts';
 import { parseReply } from '#lib/wire/parse-more.ts';
@@ -110,6 +110,10 @@ function say(host: string, outcome: ControlOutcome): string {
 			return `${host} catches up with ${short(outcome.rev)}`;
 		case 'rebooting':
 			return `${host} is rebooting`;
+		case 'frozen':
+			return `${host} is frozen until ${moment(outcome.until, now.ms)}`;
+		case 'thawed':
+			return `${host} takes deployments again`;
 		case 'refused':
 			throw new Error(`${host} refused: ${outcome.detail}`);
 		case 'unreachable':
@@ -147,6 +151,9 @@ export async function reboot(host: Hostname) {
 	fleet.rebooting(host, now.ms);
 	return said;
 }
+export const freeze = (host: Hostname, minutes: number, reason: string | null) =>
+	tell({ kind: 'freeze', host, minutes, reason });
+export const thaw = (host: Hostname) => tell({ kind: 'thaw', host });
 export const catchUp = (host: Hostname) => tell({ kind: 'catch_up', host });
 export const cancel = (host: Hostname, job: number) => tell({ kind: 'cancel', host, job });
 
