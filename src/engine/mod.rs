@@ -3,6 +3,7 @@
 
 mod actor;
 pub(crate) mod follow;
+pub(crate) mod freeze;
 mod handle;
 mod host;
 pub(crate) mod lane;

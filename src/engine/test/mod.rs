@@ -1,5 +1,6 @@
 mod actor;
 mod follow;
+mod freeze;
 mod lane;
 mod lookout;
 mod notify;

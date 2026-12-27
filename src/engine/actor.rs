@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 use super::{
     Host, SystemFacts,
     follow::{Follower, deployed},
+    freeze::Freezer,
     lane::Lane,
     lookout::Ask,
     notify::Notifier,
@@ -21,9 +22,9 @@ use super::{
 };
 use crate::{
     common::model::{
-        Action, Admission, CancelReport, DaemonState, Failure, FdaStatus, JobId, JobSelector,
-        JobState, JobSummary, MachineView, Order, OrderId, Origin, Outcome, Phase, Placement,
-        Rejection, Source, SystemInfo, Timestamp,
+        Action, Admission, CancelReport, DaemonState, Failure, FdaStatus, Freeze, FreezeId,
+        FreezeReport, JobId, JobSelector, JobState, JobSummary, MachineView, Order, OrderId,
+        Origin, Outcome, Phase, Placement, Rejection, Source, SystemInfo, Timestamp,
     },
     config::DaemonSettings,
     job::{JobSpec, JobStore, StopRequest},
@@ -42,6 +43,24 @@ pub(super) enum Command {
     /// look the followed ref up now; the machine catches up as it would
     /// after any lookup
     CatchUp { reply: Ask },
+    Freeze {
+        id: FreezeId,
+        by: Origin,
+        reason: Option<String>,
+        lasts: Duration,
+        reply: oneshot::Sender<Result<FreezeReport>>,
+    },
+    /// has the freeze in place, or only the one named, last longer
+    Extend {
+        id: Option<FreezeId>,
+        lasts: Duration,
+        reply: oneshot::Sender<Result<FreezeReport>>,
+    },
+    /// ends the freeze in place, or only the one named
+    Thaw {
+        id: Option<FreezeId>,
+        reply: oneshot::Sender<Result<Option<Freeze>>>,
+    },
 }
 
 /// the one task that owns every job's lifecycle on this machine. it reacts
@@ -65,6 +84,7 @@ pub(super) struct Actor<H: Host> {
     fda: FdaStatus,
     daemon: DaemonState,
     follower: Option<Follower>,
+    freezer: Freezer,
     notifier: Notifier,
     upgrade: UpgradeWatch,
     view: watch::Sender<MachineView>,
@@ -125,6 +145,7 @@ impl<H: Host> Actor<H> {
                 .inspect_err(|error| error!("{error}"))
                 .ok()
         });
+        let freezer = Freezer::load(&settings.state_dir);
         let notifier = Notifier::new(&settings);
         let next_id = store.next_id()?;
 
@@ -154,6 +175,7 @@ impl<H: Host> Actor<H> {
             fda,
             daemon: DaemonState::Serving,
             follower,
+            freezer,
             notifier,
             upgrade,
             view: sender,
@@ -210,6 +232,9 @@ impl<H: Host> Actor<H> {
                         self.fda = self.host.probe_fda().await;
                     }
 
+                    if let Some(over) = self.freezer.expire(Timestamp::now()) {
+                        info!("the freeze ended, {}", signed(&over));
+                    }
                     self.catch_up().await;
 
                     if upgrade_at.elapsed() >= Self::UPGRADE {
@@ -238,7 +263,48 @@ impl<H: Host> Actor<H> {
                     let _ = reply.send(Err("this machine follows no ref".into()));
                 }
             },
+            Command::Freeze {
+                id,
+                by,
+                reason,
+                lasts,
+                reply,
+            } => {
+                let report = self.freezer.place(id, by, reason, lasts, Timestamp::now());
+                if let Ok(FreezeReport::Frozen(freeze)) = &report {
+                    info!("frozen until {}, {}", freeze.until, signed(freeze));
+                }
+                self.answer(reply, report);
+            }
+            Command::Extend { id, lasts, reply } => {
+                let report = self.freezer.extend(id, lasts, Timestamp::now());
+                if let Ok(FreezeReport::Frozen(freeze)) = &report {
+                    info!(
+                        "the freeze lasts until {}, {}",
+                        freeze.until,
+                        signed(freeze)
+                    );
+                }
+                self.answer(reply, report);
+            }
+            Command::Thaw { id, reply } => {
+                let lifted = self.freezer.lift(id, Timestamp::now());
+                if let Ok(Some(freeze)) = &lifted {
+                    info!("the freeze was lifted, {}", signed(freeze));
+                }
+                self.answer(reply, lifted);
+            }
         }
+    }
+
+    /// answers a change to the freeze once the view shows it, so whoever got
+    /// the answer never reads a view from before it
+    fn answer<T>(&self, reply: oneshot::Sender<Result<T>>, answer: Result<T>) {
+        if let Err(error) = &answer {
+            error!("{error:#}");
+        }
+        self.publish();
+        let _ = reply.send(answer);
     }
 
     async fn deploy(&mut self, order: Order) -> Result<Admission, Rejection> {
@@ -290,6 +356,10 @@ impl<H: Host> Actor<H> {
 
     async fn admissible(&self, order: &Order) -> Result<(), Rejection> {
         let platform = self.host.info().platform;
+
+        if let Some(freeze) = self.freezer.current(Timestamp::now()) {
+            return Err(Rejection::Frozen(freeze.clone()));
+        }
 
         if self.daemon == DaemonState::Restarting {
             return Err(Rejection::Restarting);
@@ -579,9 +649,13 @@ impl<H: Host> Actor<H> {
         self.facts.clone()
     }
 
-    /// orders a deployment of the followed ref when the machine fell behind
+    /// orders a deployment of the followed ref when the machine fell behind,
+    /// unless it is frozen
     async fn catch_up(&mut self) {
-        if self.lane != Lane::Idle || self.daemon == DaemonState::Restarting {
+        if self.lane != Lane::Idle
+            || self.daemon == DaemonState::Restarting
+            || self.freezer.current(Timestamp::now()).is_some()
+        {
             return;
         }
 
@@ -651,7 +725,7 @@ impl<H: Host> Actor<H> {
             running: self.running.as_ref().map(|running| running.view.clone()),
             next: self.next.clone(),
             recent: self.recent.iter().cloned().collect(),
-            frozen: None,
+            frozen: self.freezer.current(Timestamp::now()).cloned(),
         };
 
         self.view.send_if_modified(|current| {
@@ -661,6 +735,14 @@ impl<H: Host> Actor<H> {
             }
             changed
         });
+    }
+}
+
+/// `placed by r3dlust@altar: upstreamer benchmarks`, for the log
+fn signed(freeze: &Freeze) -> String {
+    match &freeze.reason {
+        Some(reason) => format!("placed by {}: {reason}", freeze.by),
+        None => format!("placed by {}", freeze.by),
     }
 }
 
