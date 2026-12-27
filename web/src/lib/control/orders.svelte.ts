@@ -7,7 +7,6 @@ import { b64url, device } from '#lib/auth/device.ts';
 import { moment, short } from '#lib/derive/format.ts';
 import { fleet } from '#lib/stream/fleet.svelte.ts';
 import { now } from '#lib/time/now.svelte.ts';
-import { parseReply } from '#lib/wire/parse-more.ts';
 import type { Said } from './acts.svelte.ts';
 import type {
 	ControlAction,
@@ -66,7 +65,8 @@ async function door(): Promise<string> {
 async function send(
 	request: ControlRequest
 ): Promise<{ host: Hostname; outcome: ControlOutcome }[]> {
-	const via = await door();
+	// loaded before the order goes out: past that, nothing may keep its answer from being read
+	const [via, { parseReply }] = await Promise.all([door(), import('#lib/wire/parse-more.ts')]);
 	const body = JSON.stringify(request);
 	const digest = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)));
 	const path = `/control?body=${digest}`;
