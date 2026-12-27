@@ -20,7 +20,7 @@
 				s,
 				runs: runs(card),
 				late: late === null ? '' : late ? `${late} behind` : 'current',
-				last: s.state === 'running' ? s.line : last(card),
+				last: ['running', 'frozen'].includes(s.state) ? s.line : last(card),
 				...load(card, fleet.vitals[card.host])
 			};
 		})

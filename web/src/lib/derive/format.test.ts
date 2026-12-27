@@ -35,6 +35,7 @@ describe('ago', () => {
 test('a moment of another day says which', () => {
 	expect(moment(T, T + min)).toBe('16:07');
 	expect(moment(T - 22 * h, T)).toBe('yesterday at 18:07');
+	expect(moment(T + 16 * h, T)).toBe('tomorrow at 08:07');
 });
 
 test('days are told by the calendar, not by hours passed', () => {

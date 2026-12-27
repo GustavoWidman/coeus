@@ -22,7 +22,7 @@ import type {
 import { telling } from './builds.ts';
 import { foremost, result, standing, story, type Find } from './deployment.ts';
 import { course, doing, eta, overall, read, stateOf, TYPICAL, usual, went } from './job.ts';
-import { behind, broken, status, unheard } from './machine.ts';
+import { behind, broken, ready, status, unheard } from './machine.ts';
 import { kind, runs, title } from './source.ts';
 
 const failed: OutcomeView = {
@@ -143,6 +143,26 @@ describe('machine', () => {
 		const late = card('laptop', { follow: { ...follow, behind: 3 } }, link);
 		expect(status(late, undefined, T)).toMatchObject({ state: 'asleep', line: 'asleep, 3 behind' });
 		expect(status(card('laptop', {}, link), undefined, T).line).toBe('asleep for 11 h');
+	});
+
+	test('a frozen machine says so until its freeze is over, heard from or not', () => {
+		const frozen = {
+			by: { kind: 'user', user: 'gustavo', host: 'altar' } as const,
+			reason: 'benchmarks',
+			since: T - 3_600_000,
+			until: T + 11 * 3_600_000
+		};
+		const c = card('lab', { frozen, last_deploy: deploy, follow: { ...follow, behind: 3 } });
+		expect(status(c, undefined, T)).toMatchObject({
+			state: 'frozen',
+			line: 'frozen for another 11 h'
+		});
+		expect(ready(c, T)).toBe(false);
+		expect(status(c, undefined, frozen.until).state).toBe('failed');
+		expect(ready(c, frozen.until)).toBe(true);
+		// what it took on before still runs
+		const at = card('lab', { frozen, running: job() });
+		expect(status(at, progress(), T).state).toBe('running');
 	});
 
 	test('a machine told to reboot is rebooting until it had the time to come back', () => {

@@ -39,6 +39,9 @@
 		<path d={arc(0.02, 0.75)} /><path d="M10.6 5.4V2.3H7.2" />
 	{:else if state === 'waiting' || state === 'superseded'}
 		<circle cx="10" cy="10" r={R} stroke-dasharray="2 2.775" />
+	{:else if state === 'frozen'}
+		<circle cx="10" cy="10" r={R} />
+		<path class="thin" d="M10 6v8M6.5 8l7 4m0-4l-7 4" />
 	{:else if state === 'asleep'}
 		<circle class="thin" cx="10" cy="10" r={R} /><path class="thin" d="M7 10h6" />
 	{:else}

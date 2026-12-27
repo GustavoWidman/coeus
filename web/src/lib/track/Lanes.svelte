@@ -6,7 +6,7 @@
 	import type { Snippet } from 'svelte';
 	import { ago, clock } from '#lib/derive/format.ts';
 	import { read, stateOf, TYPICAL, usual } from '#lib/derive/job.ts';
-	import { past, unheard } from '#lib/derive/machine.ts';
+	import { freeze, past, unheard } from '#lib/derive/machine.ts';
 	import { verdict, worked, type Standing } from '#lib/derive/deployment.ts';
 	import Glyph from '#lib/dial/Glyph.svelte';
 	import { href } from '#lib/nav/routes.ts';
@@ -37,6 +37,12 @@
 		under?: Snippet<[DeploymentRow]>;
 	} = $props();
 
+	const LATER = {
+		asleep: 'asleep, catches up when it wakes',
+		frozen: 'frozen, catches up when it thaws',
+		waiting: 'catches up by itself'
+	};
+
 	let width = $state(600);
 
 	const stretch = reach();
@@ -57,7 +63,7 @@
 			const is = since && inside ? 'unreachable' : verdict(row);
 			return {
 				row,
-				mark: inside || is === 'done' ? is : asleep(row) ? 'asleep' : 'waiting',
+				mark: inside || is === 'done' ? is : off(row),
 				share: reading?.within ?? 0,
 				bars: job && inside ? segments(job, reading, usually, since ?? now) : [],
 				says: inside ? '' : why(row)
@@ -65,7 +71,12 @@
 		})
 	);
 
-	const asleep = (r: DeploymentRow) => fleet.machine(r.host)?.link.kind === 'unreachable';
+	/** what keeps a machine from its commit, if anything does */
+	function off(row: DeploymentRow) {
+		const card = fleet.machine(row.host);
+		if (card?.link.kind === 'unreachable') return 'asleep';
+		return freeze(card?.state, now) ? 'frozen' : 'waiting';
+	}
 	/** a lane with nothing on it says why */
 	function why(row: DeploymentRow): string {
 		const { job, wave } = row;
@@ -73,7 +84,7 @@
 		if (job && stateOf(job) === 'running') return 'catching up';
 		if (job?.finished_at) return `caught up ${ago(job.finished_at, now)}`;
 		if (wave !== null) return 'waits for its turn';
-		return asleep(row) ? 'asleep, catches up when it wakes' : 'catches up by itself';
+		return LATER[off(row)];
 	}
 
 	const waves = $derived(

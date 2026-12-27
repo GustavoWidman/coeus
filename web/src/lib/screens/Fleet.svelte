@@ -136,12 +136,20 @@
 				figure: 'connecting',
 				line: names(unheard.map((m) => m.card.host))
 			};
-		const late = machines.filter((m) => behind(m.card.state));
+		const frozen = machines.filter((m) => m.s.state === 'frozen');
+		const late = machines.filter((m) => behind(m.card.state) && !frozen.includes(m));
 		if (late.length)
 			return {
 				word: true,
 				figure: `${late.length} behind`,
 				line: names(late.map((m) => m.card.host)),
+				under: s?.ended ? `last deploy ${ago(s.ended, now.ms)}` : undefined
+			};
+		if (frozen.length)
+			return {
+				word: true,
+				figure: `${frozen.length} frozen`,
+				line: names(frozen.map((m) => m.card.host)),
 				under: s?.ended ? `last deploy ${ago(s.ended, now.ms)}` : undefined
 			};
 		const head = machines.map((m) => m.card.state?.deployed).find((x) => x?.kind === 'git');

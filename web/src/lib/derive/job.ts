@@ -29,6 +29,7 @@ export type State =
 	| 'interrupted'
 	| 'superseded'
 	| 'behind'
+	| 'frozen'
 	| 'asleep'
 	| 'unreachable';
 

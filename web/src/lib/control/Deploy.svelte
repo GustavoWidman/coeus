@@ -1,7 +1,7 @@
 <!-- What to deploy, where, and how. It says in a sentence what will happen before it does. -->
 <script lang="ts">
 	import { ago, names, plural, short } from '#lib/derive/format.ts';
-	import { behind } from '#lib/derive/machine.ts';
+	import { behind, ready } from '#lib/derive/machine.ts';
 	import { runs } from '#lib/derive/source.ts';
 	import { go } from '#lib/nav/router.svelte.ts';
 	import Dialog from '#lib/shell/Dialog.svelte';
@@ -17,7 +17,7 @@
 	let { wanted }: { wanted: Wanted } = $props();
 
 	const OTHER = '…';
-	const awake = (card: MachineCard) => card.link.kind === 'connected';
+	const takes = (card: MachineCard) => ready(card, now.ms);
 	// what it opens with; what is chosen from there on is the person's
 	// svelte-ignore state_referenced_locally
 	const mine = wanted;
@@ -38,7 +38,7 @@
 	let what = $state(source ? key(source) : refs[0]);
 	let typed = $state('');
 	let action = $state<ControlAction>(asked ?? 'switch');
-	let picked = $state<Hostname[]>(hosts ?? fleet.machines.filter(awake).map((m) => m.host));
+	let picked = $state<Hostname[]>(hosts ?? fleet.machines.filter(takes).map((m) => m.host));
 
 	const options = $derived([
 		...refs.map((r) => ({ value: r, name: `the newest ${r}` })),
@@ -75,15 +75,17 @@
 	};
 	const on = $derived(picked.length === 1 ? picked[0] : plural(picked.length, 'machine'));
 
-	const all = $derived(fleet.machines.filter(awake).every((m) => picked.includes(m.host)));
+	const all = $derived(fleet.machines.filter(takes).every((m) => picked.includes(m.host)));
 	const toggle = (host: Hostname) =>
 		(picked = picked.includes(host) ? picked.filter((h) => h !== host) : [...picked, host]);
-	const flip = () => (picked = all ? [] : fleet.machines.filter(awake).map((m) => m.host));
+	const flip = () => (picked = all ? [] : fleet.machines.filter(takes).map((m) => m.host));
 
 	const says = (card: MachineCard) => {
 		const { state } = card;
-		if (!awake(card))
-			return `out of reach${state?.follow && !state.follow.paused ? ', catches up later' : ''}`;
+		if (!takes(card)) {
+			const why = card.link.kind === 'connected' ? 'frozen' : 'out of reach';
+			return `${why}${state?.follow && !state.follow.paused ? ', catches up later' : ''}`;
+		}
 		const late = behind(state);
 		const job = state?.running ? 'busy, so it waits its turn' : '';
 		return job || [runs(state?.deployed), late ? `${late} behind` : ''].filter(Boolean).join(', ');
@@ -130,11 +132,11 @@
 			<button type="button" class="in" onclick={flip}>{all ? 'none' : 'all'}</button>
 		</div>
 		{#each fleet.machines as card (card.host)}
-			<label class:off={!awake(card)}>
+			<label class:off={!takes(card)}>
 				<input
 					type="checkbox"
 					checked={picked.includes(card.host)}
-					disabled={!awake(card)}
+					disabled={!takes(card)}
 					onchange={() => toggle(card.host)}
 				/>
 				<span class="box" aria-hidden="true">
