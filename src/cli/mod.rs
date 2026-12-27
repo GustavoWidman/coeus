@@ -9,6 +9,7 @@ mod context;
 mod deployment;
 mod dispatch;
 mod follow;
+mod freeze;
 mod notify;
 mod push;
 mod rollout;

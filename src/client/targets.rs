@@ -65,6 +65,11 @@ impl Targets {
         Ok(hosts)
     }
 
+    /// exactly `hosts`, which may be none
+    pub(super) const fn of(hosts: Vec<Hostname>) -> Self {
+        Self(hosts)
+    }
+
     pub fn hosts(&self) -> &[Hostname] {
         &self.0
     }

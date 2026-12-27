@@ -5,8 +5,8 @@ use log::LevelFilter;
 
 use super::commands::{
     AttachArgs, BootstrapArgs, CancelArgs, CatchUpArgs, CompletionsArgs, DeployArgs, DoctorArgs,
-    GenerationsArgs, HistoryArgs, LogsArgs, PushArgs, RebootArgs, RollbackArgs, StatusArgs,
-    TopArgs, WatchArgs, WebArgs,
+    FreezeArgs, GenerationsArgs, HistoryArgs, LogsArgs, PushArgs, RebootArgs, RollbackArgs,
+    StatusArgs, ThawArgs, TopArgs, WatchArgs, WebArgs,
 };
 
 #[derive(Parser, Debug)]
@@ -49,6 +49,10 @@ pub enum Command {
     Cancel(CancelArgs),
     /// Have machines look up the ref they follow now, and catch up if it moved
     CatchUp(CatchUpArgs),
+    /// Keep machines as they are for a while, or while a command runs
+    Freeze(FreezeArgs),
+    /// Let frozen machines take orders and catch up again
+    Thaw(ThawArgs),
     /// Switch a machine back to an earlier generation
     Rollback(RollbackArgs),
     /// List a machine's system generations
