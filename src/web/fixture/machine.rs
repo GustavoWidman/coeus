@@ -318,6 +318,7 @@ impl Machine {
             running: running.map(|job| job.view.clone()),
             next: next.map(|job| job.summary().clone()),
             recent: self.recent().into(),
+            frozen: None,
         }
     }
 

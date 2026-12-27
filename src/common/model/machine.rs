@@ -1,8 +1,8 @@
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
-use super::{Hostname, JobId, JobSummary, JobView, Pinned, Source, StorePath, Timestamp};
+use super::{Freeze, Hostname, JobId, JobSummary, JobView, Pinned, Source, StorePath, Timestamp};
 
 /// everything the live views show about one machine. streamed whole, latest
 /// value wins, so a watcher that joins late or falls behind needs no replay.
@@ -16,6 +16,18 @@ pub struct MachineView {
     pub next: Option<JobSummary>,
     /// finished jobs, newest first, at most [MachineView::RECENT]
     pub recent: Vec<JobSummary>,
+    /// who keeps the machine as it is, and until when. this field has to stay
+    /// the last one: postcard is positional, and the view of a daemon that
+    /// knows no freezes ends before it.
+    #[serde(default, deserialize_with = "tail")]
+    pub frozen: Option<Freeze>,
+}
+
+/// a view's last field, `None` when the view ends before it
+fn tail<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    Ok(Option::deserialize(deserializer).unwrap_or(None))
 }
 
 impl MachineView {
@@ -54,13 +66,25 @@ pub struct HostInfo {
 impl HostInfo {
     /// the first release whose daemon answers for its vitals and commits
     const OBSERVABLE: [u64; 3] = [0, 23, 0];
+    /// the first release whose daemon can be frozen
+    const FREEZABLE: [u64; 3] = [0, 24, 0];
 
-    /// whether this daemon knows the packets that ask for vitals and commits.
-    /// one that does not drops the connection they come on, so a version that
-    /// cannot be read, a pre-release among them, counts as too old.
+    /// whether this daemon knows the packets that ask for vitals and commits
     pub fn answers_vitals_and_commits(&self) -> bool {
+        self.is_at_least(Self::OBSERVABLE)
+    }
+
+    /// whether this daemon knows the packets that freeze and thaw a machine
+    pub fn answers_freezes(&self) -> bool {
+        self.is_at_least(Self::FREEZABLE)
+    }
+
+    /// whether this daemon is `release` or newer. a daemon drops a connection
+    /// that brings a packet it does not know, so a version that cannot be
+    /// read, a pre-release among them, counts as too old.
+    fn is_at_least(&self, release: [u64; 3]) -> bool {
         let numbers: Result<Vec<u64>, _> = self.version.split('.').map(str::parse).collect();
-        numbers.is_ok_and(|version| version.len() == 3 && version[..] >= Self::OBSERVABLE[..])
+        numbers.is_ok_and(|version| version.len() == 3 && version[..] >= release[..])
     }
 }
 

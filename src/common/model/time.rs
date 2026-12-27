@@ -19,7 +19,10 @@ impl Timestamp {
     }
 
     pub fn after(self, duration: Duration) -> Self {
-        Self(self.0.saturating_add(duration.as_millis() as i64))
+        Self(
+            self.0
+                .saturating_add(i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)),
+        )
     }
 
     /// whole unix seconds, rounded down
