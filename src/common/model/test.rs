@@ -1,3 +1,7 @@
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
 use super::*;
 
 const SHA: &str = "caf4e2b9a1d6c3e8f0b2a4c6d8e0f1a3b5c7d9e1";
@@ -285,21 +289,107 @@ fn the_last_try_failing_leaves_no_next_order() {
 }
 
 #[test]
-fn only_a_release_known_to_answer_is_asked_for_vitals_and_commits() {
-    let answers = |version: &str| {
-        HostInfo {
+fn only_a_release_known_to_answer_is_asked() {
+    let lab = |version: &str| HostInfo {
+        hostname: "lab".parse().unwrap(),
+        platform: Platform::NixOs,
+        system: "x86_64-linux".into(),
+        version: version.into(),
+    };
+
+    for (version, vitals_and_commits, freezes) in [
+        ("0.22.99", false, false),
+        ("0.3.0", false, false),
+        ("0.23.0", true, false),
+        ("0.23.5", true, false),
+        ("0.24.0", true, true),
+        ("0.24.1", true, true),
+        ("0.100.0", true, true),
+        ("1.0.0", true, true),
+        ("0.24.0-rc.1", false, false),
+        ("0.24", false, false),
+        ("test", false, false),
+        ("", false, false),
+    ] {
+        let host = lab(version);
+        assert_eq!(
+            host.answers_vitals_and_commits(),
+            vitals_and_commits,
+            "{version}"
+        );
+        assert_eq!(host.answers_freezes(), freezes, "{version}");
+    }
+}
+
+#[test]
+fn a_time_too_far_off_is_the_last_one_and_never_wraps() {
+    let now = Timestamp(1_800_000_000_000);
+    assert_eq!(now.after(Duration::MAX), Timestamp(i64::MAX));
+    assert_eq!(
+        now.after(Duration::from_millis(u64::MAX)),
+        Timestamp(i64::MAX)
+    );
+}
+
+/// a view as daemons before 0.24 send it, which ends with the recent jobs
+#[derive(Serialize, Deserialize)]
+struct OldView {
+    host: HostInfo,
+    system: SystemInfo,
+    daemon: DaemonState,
+    running: Option<JobView>,
+    next: Option<JobSummary>,
+    recent: Vec<JobSummary>,
+}
+
+fn frozen_view() -> MachineView {
+    MachineView {
+        host: HostInfo {
             hostname: "lab".parse().unwrap(),
             platform: Platform::NixOs,
             system: "x86_64-linux".into(),
-            version: version.into(),
-        }
-        .answers_vitals_and_commits()
+            version: "0.24.0".into(),
+        },
+        system: SystemInfo {
+            current: None,
+            generation: Some(41),
+            pending_boot: false,
+            reboot_required: false,
+            deployed: None,
+            follow: None,
+            fda: FdaStatus::NotApplicable,
+            checked_at: Timestamp(1_000),
+        },
+        daemon: DaemonState::Serving,
+        running: None,
+        next: None,
+        recent: vec![summary()],
+        frozen: Some(Freeze {
+            id: FreezeId(9),
+            by: Origin::Follow,
+            reason: Some("benchmarks".into()),
+            since: Timestamp(1_000),
+            until: Timestamp(2_000),
+        }),
+    }
+}
+
+#[test]
+fn old_and_new_daemons_and_clients_read_each_others_views() {
+    let new = frozen_view();
+    let thawed = MachineView {
+        frozen: None,
+        ..new.clone()
     };
 
-    for version in ["0.23.0", "0.23.1", "0.100.0", "1.0.0"] {
-        assert!(answers(version), "{version}");
-    }
-    for version in ["0.22.99", "0.3.0", "0.23.0-rc.1", "0.23", "test", ""] {
-        assert!(!answers(version), "{version}");
-    }
+    let sent = postcard::to_stdvec(&new).unwrap();
+    assert_eq!(postcard::from_bytes::<MachineView>(&sent).unwrap(), new);
+
+    let old: OldView = postcard::from_bytes(&sent).unwrap();
+    assert_eq!(old.recent, new.recent);
+    let sent = postcard::to_stdvec(&old).unwrap();
+    assert_eq!(postcard::from_bytes::<MachineView>(&sent).unwrap(), thawed);
+
+    let json = serde_json::to_string(&old).unwrap();
+    assert_eq!(serde_json::from_str::<MachineView>(&json).unwrap(), thawed);
 }

@@ -107,6 +107,7 @@ mod doctor {
             running: None,
             next: None,
             recent: Vec::new(),
+            frozen: None,
         }
     }
 

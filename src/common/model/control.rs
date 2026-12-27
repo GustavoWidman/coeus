@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use super::{Action, JobEvent, JobId, Platform, Stamped, StorePath, Timestamp};
+use super::{Action, Freeze, JobEvent, JobId, Platform, Stamped, StorePath, Timestamp};
 
 /// how a machine took an order
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,6 +37,8 @@ pub enum Rejection {
     Restarting,
     /// the ref is not a plain branch or tag name
     InvalidRef(String),
+    /// someone keeps the machine as it is for a while
+    Frozen(Freeze),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -119,6 +119,7 @@ pub fn view(name: &str, running: Option<JobView>, recent: Vec<JobSummary>) -> Ma
         running,
         next: None,
         recent,
+        frozen: None,
     }
 }
 

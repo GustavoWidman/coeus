@@ -135,6 +135,7 @@ impl<H: Host> Actor<H> {
             running: None,
             next: None,
             recent: Vec::new(),
+            frozen: None,
         };
         let (sender, receiver) = watch::channel(view);
 
@@ -650,6 +651,7 @@ impl<H: Host> Actor<H> {
             running: self.running.as_ref().map(|running| running.view.clone()),
             next: self.next.clone(),
             recent: self.recent.iter().cloned().collect(),
+            frozen: None,
         };
 
         self.view.send_if_modified(|current| {

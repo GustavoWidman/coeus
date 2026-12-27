@@ -103,6 +103,7 @@ pub fn view(name: &str) -> MachineView {
         running: None,
         next: None,
         recent: Vec::new(),
+        frozen: None,
     }
 }
 
