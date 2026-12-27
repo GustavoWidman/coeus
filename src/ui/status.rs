@@ -18,7 +18,7 @@ pub fn lines(board: &Board, now: Timestamp) -> Vec<String> {
 
     for row in &board.rows {
         table.row(cells(row, now));
-        for note in notes(row) {
+        for note in notes(row, now) {
             table.note(note);
         }
     }
@@ -70,6 +70,9 @@ fn state(row: &Row) -> String {
         }
         Status::Unreachable(_) => format!("{} {}", "⊘".red().bold(), "unreachable".red()),
         Status::Connecting => format!("{} connecting", "↻".bright_black()),
+        _ if row.view.as_ref().is_some_and(|view| view.frozen.is_some()) => {
+            format!("{} {}", "⊘".yellow().bold(), "frozen".yellow())
+        }
         _ => format!("{} {}", "·".bright_black(), "idle".dimmed()),
     }
 }
@@ -115,7 +118,7 @@ fn catch_up(view: &MachineView) -> String {
     }
 }
 
-fn notes(row: &Row) -> Vec<String> {
+fn notes(row: &Row, now: Timestamp) -> Vec<String> {
     let mut notes = Vec::new();
 
     if let Status::Unreachable(reason) = row.status() {
@@ -127,6 +130,9 @@ fn notes(row: &Row) -> Vec<String> {
     };
     let system = &view.system;
 
+    if let Some(freeze) = &view.frozen {
+        notes.push(describe::freeze(freeze, now).yellow().to_string());
+    }
     if view.daemon == DaemonState::Restarting {
         notes.push(
             "daemon restarting into a newer version"
