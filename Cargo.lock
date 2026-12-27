@@ -1668,9 +1668,9 @@ dependencies = [
 
 [[package]]
 name = "gjallar"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f55723071f9392b076eddf904c5a3a8bea0a526dee3ee88c7e2cc824ff55e555"
+checksum = "5049daf60fa61e3dc610fbf40698f8e00549fc62b3c52906aa480df3b8483eda"
 dependencies = [
  "aes-gcm",
  "base64 0.23.1",
