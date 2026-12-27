@@ -43,6 +43,16 @@ pub enum Packet {
     CatchUpRequest,
     #[packet(id = 0x0108, type = CatchUpResponse)]
     CatchUpResponse,
+    #[packet(id = 0x0109, type = FreezeRequest)]
+    FreezeRequest,
+    #[packet(id = 0x010a, type = ExtendRequest)]
+    ExtendRequest,
+    #[packet(id = 0x010b, type = FreezeResponse)]
+    FreezeResponse,
+    #[packet(id = 0x010c, type = ThawRequest)]
+    ThawRequest,
+    #[packet(id = 0x010d, type = ThawResponse)]
+    ThawResponse,
 
     #[packet(id = 0x0110, type = UploadBegin)]
     UploadBegin,

@@ -1,7 +1,12 @@
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 use crate::common::{
-    model::{Admission, CancelReport, JobSelector, Order, Pinned, Rejection},
+    model::{
+        Admission, CancelReport, Freeze, FreezeId, FreezeReport, JobSelector, Order, Origin,
+        Pinned, Rejection,
+    },
     proto::Packet,
 };
 
@@ -52,4 +57,42 @@ pub struct CatchUpRequest {}
 pub struct CatchUpResponse {
     /// where the followed ref points
     pub pinned: Pinned,
+}
+
+/// keep the machine as it is. it refuses orders for as long as the freeze
+/// `lasts`, a duration, so that only the machine's own clock decides when it
+/// ends
+#[derive(Debug, Serialize, Deserialize, Packet)]
+pub struct FreezeRequest {
+    pub id: FreezeId,
+    pub by: Origin,
+    pub reason: Option<String>,
+    pub lasts: Duration,
+}
+
+/// have a freeze last at least this much longer from now
+#[derive(Debug, Serialize, Deserialize, Packet)]
+pub struct ExtendRequest {
+    /// `None` for whichever freeze is in place
+    pub id: Option<FreezeId>,
+    pub lasts: Duration,
+}
+
+/// the answer to freezing and to extending
+#[derive(Debug, Serialize, Deserialize, Packet)]
+pub struct FreezeResponse {
+    pub report: FreezeReport,
+}
+
+/// end a freeze before its deadline
+#[derive(Debug, Serialize, Deserialize, Packet)]
+pub struct ThawRequest {
+    /// `None` for whichever freeze is in place
+    pub id: Option<FreezeId>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Packet)]
+pub struct ThawResponse {
+    /// the freeze that ended, if there was one to end
+    pub lifted: Option<Freeze>,
 }

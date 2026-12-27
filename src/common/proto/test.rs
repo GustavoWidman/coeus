@@ -1,6 +1,9 @@
+use std::time::Duration;
+
 use crate::common::{
     model::{
-        Action, JobId, JobSelector, NixOptions, Order, OrderId, Origin, Source, Timestamp, Vitals,
+        Action, FreezeId, FreezeReport, JobId, JobSelector, NixOptions, Order, OrderId, Origin,
+        Source, Timestamp, Vitals,
     },
     proto::envelope::PacketEnvelope,
 };
@@ -62,6 +65,45 @@ fn vitals_and_commits_have_stable_kinds() {
         let encoded = postcard::to_stdvec(&packet).unwrap();
         let decoded: Packet = postcard::from_bytes(&encoded).unwrap();
         assert_eq!((packet.kind(), decoded.kind()), (kind, kind));
+    }
+}
+
+#[test]
+fn freezing_and_thawing_have_stable_kinds() {
+    let packets: [(Packet, u16); 5] = [
+        (freeze().into(), 0x0109),
+        (extend().into(), 0x010a),
+        (
+            FreezeResponse {
+                report: FreezeReport::Gone,
+            }
+            .into(),
+            0x010b,
+        ),
+        (ThawRequest { id: None }.into(), 0x010c),
+        (ThawResponse { lifted: None }.into(), 0x010d),
+    ];
+
+    for (packet, kind) in packets {
+        let encoded = postcard::to_stdvec(&packet).unwrap();
+        let decoded: Packet = postcard::from_bytes(&encoded).unwrap();
+        assert_eq!((packet.kind(), decoded.kind()), (kind, kind));
+    }
+}
+
+fn freeze() -> FreezeRequest {
+    FreezeRequest {
+        id: FreezeId(9),
+        by: Origin::Follow,
+        reason: Some("benchmarks".into()),
+        lasts: Duration::from_secs(3600),
+    }
+}
+
+fn extend() -> ExtendRequest {
+    ExtendRequest {
+        id: Some(FreezeId(9)),
+        lasts: Duration::from_secs(3600),
     }
 }
 
@@ -153,6 +195,9 @@ fn a_read_only_key_may_watch_and_read_but_never_make_the_daemon_work() {
             false,
         ),
         (CatchUpRequest {}.into(), false),
+        (freeze().into(), false),
+        (extend().into(), false),
+        (ThawRequest { id: None }.into(), false),
         (RebootRequest {}.into(), false),
         (
             UploadBegin {
