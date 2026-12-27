@@ -318,16 +318,7 @@ export const STATES: State[] = [
 		rewrite: [
 			{
 				machine: 'altar',
-				set: {
-					follow: {
-						git_ref: 'deployed',
-						latest: {
-							rev: '2cbe6da7e56b76230b636eccac43a797985e81e1',
-							committed_at: 1794927048000
-						},
-						paused: true
-					}
-				}
+				set: { state: { follow: { paused: true } } }
 			}
 		]
 	}),
