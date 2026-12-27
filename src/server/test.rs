@@ -4,8 +4,8 @@ use crate::{
     client::AttachmentEvent,
     common::{
         model::{
-            Action, AttachFrame, JobEvent, JobId, JobSelector, JobState, NixOptions, Order,
-            OrderId, Origin, Outcome, Placement, Source,
+            Action, AttachFrame, FreezeId, FreezeReport, JobEvent, JobId, JobSelector, JobState,
+            NixOptions, Order, OrderId, Origin, Outcome, Placement, Rejection, Source,
         },
         proto::{CommitsResponse, TerminalSize},
     },
@@ -385,5 +385,120 @@ async fn an_older_daemon_is_not_asked_for_vitals_or_commits() {
     assert!(client.commits(rev, 10).await.is_err());
 
     assert!(client.view().await.is_ok(), "the connection still serves");
+    served.stop();
+}
+
+/// a machine whose daemon can be frozen
+async fn freezable() -> Served {
+    Served::serve(Harness::versioned(tempfile::tempdir().unwrap(), "0.24.0").await).await
+}
+
+const HOUR: Duration = Duration::from_secs(3600);
+const FREEZE: FreezeId = FreezeId(9);
+
+#[tokio::test]
+async fn a_machine_is_frozen_extended_and_thawed_over_the_wire() {
+    let served = freezable().await;
+    let mut client = served.client().await;
+
+    let reason = Some("benchmarks".to_owned());
+    let placed = client.freeze(FREEZE, Origin::Follow, reason, HOUR).await;
+    let FreezeReport::Frozen(placed) = placed.unwrap() else {
+        panic!("not frozen");
+    };
+    assert_eq!(placed.reason.as_deref(), Some("benchmarks"));
+    assert_eq!(client.view().await.unwrap().frozen, Some(placed.clone()));
+    assert_eq!(
+        client.deploy(order(1)).await.unwrap(),
+        Err(Rejection::Frozen(placed.clone()))
+    );
+
+    let taken = client
+        .freeze(FreezeId(10), Origin::Follow, None, HOUR)
+        .await;
+    assert_eq!(taken.unwrap(), FreezeReport::Taken(placed.clone()));
+
+    let FreezeReport::Frozen(extended) = client.extend(None, 2 * HOUR).await.unwrap() else {
+        panic!("not extended");
+    };
+    assert!(extended.until > placed.until);
+    let gone = client.extend(Some(FreezeId(10)), HOUR).await.unwrap();
+    assert_eq!(gone, FreezeReport::Gone);
+
+    assert_eq!(client.thaw(Some(FreezeId(10))).await.unwrap(), None);
+    assert_eq!(client.thaw(None).await.unwrap(), Some(extended));
+    assert_eq!(client.view().await.unwrap().frozen, None);
+    served.stop();
+}
+
+#[tokio::test]
+async fn a_frozen_machine_does_not_reboot_until_it_thaws() {
+    let served = freezable().await;
+    let mut client = served.client().await;
+    let reboots = || {
+        served
+            .harness
+            .reboots
+            .load(std::sync::atomic::Ordering::SeqCst)
+    };
+
+    let reason = Some("benchmarks".to_owned());
+    let placed = client.freeze(FREEZE, Origin::Follow, reason, HOUR).await;
+    placed.unwrap();
+    let error = client.reboot().await.unwrap_err().to_string();
+    assert!(error.contains("frozen for another"), "{error}");
+    assert!(error.contains("benchmarks"), "{error}");
+    assert_eq!(reboots(), 0);
+
+    client.thaw(None).await.unwrap();
+    client.reboot().await.unwrap();
+    // the daemon answers before it reboots
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while reboots() == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("a thawed machine reboots");
+    served.stop();
+}
+
+#[tokio::test]
+async fn an_older_daemon_is_not_asked_to_freeze() {
+    let harness = Harness::versioned(tempfile::tempdir().unwrap(), "0.23.5").await;
+    let served = Served::serve(harness).await;
+    let mut client = served.client().await;
+
+    // this daemon would freeze, so an error means nothing was sent
+    let placed = client.freeze(FREEZE, Origin::Follow, None, HOUR).await;
+    let error = placed.unwrap_err().to_string();
+    assert_eq!(error, "lab runs coeus 0.23.5, which cannot be frozen");
+    assert!(client.extend(None, HOUR).await.is_err());
+    assert!(client.thaw(None).await.is_err());
+
+    assert_eq!(client.view().await.unwrap().frozen, None);
+    served.stop();
+}
+
+#[tokio::test]
+async fn a_read_only_key_sees_a_freeze_and_cannot_touch_it() {
+    let served = freezable().await;
+    let mut reader = served.reader().await;
+    let refused = |error: eyre::Report| {
+        assert!(
+            error.to_string().contains("this key may only read"),
+            "{error}"
+        );
+    };
+
+    let freeze = reader.freeze(FREEZE, Origin::Follow, None, HOUR).await;
+    refused(freeze.unwrap_err());
+    let mut client = served.client().await;
+    let placed = client.freeze(FREEZE, Origin::Follow, None, HOUR).await;
+    placed.unwrap();
+    refused(reader.extend(None, HOUR).await.unwrap_err());
+    refused(reader.thaw(None).await.unwrap_err());
+
+    assert!(reader.view().await.unwrap().frozen.is_some());
     served.stop();
 }

@@ -9,17 +9,20 @@ use tokio::time::sleep;
 use super::{fit::Fit, nom::Nom};
 use crate::{
     common::{
-        model::{AttachFrame, JobEvent, JobSelector, NarHash, Order, valid_ref},
+        model::{
+            AttachFrame, FreezeReport, JobEvent, JobSelector, NarHash, Order, Timestamp, valid_ref,
+        },
         proto::{
             Ack, AttachBatch, AttachEnded, AttachStarted, CancelResponse, CatchUpResponse,
-            CommitsResponse, DeployAccepted, DeployRejected, Error, GenerationsResponse,
-            HistoryResponse, MachineUpdate, Packet, ResolveResponse, Role, TerminalSize,
-            UploadDone, UploadReady, VitalsResponse,
+            CommitsResponse, DeployAccepted, DeployRejected, Error, FreezeResponse,
+            GenerationsResponse, HistoryResponse, MachineUpdate, Packet, ResolveResponse, Role,
+            TerminalSize, ThawResponse, UploadDone, UploadReady, VitalsResponse,
         },
         stream::EncryptedStream,
     },
     engine::{EngineHandle, Host},
     job::LogItem,
+    ui::describe,
 };
 
 /// one client connection: a sequence of conversations, the last of which
@@ -73,6 +76,21 @@ impl<H: Host> Session<H> {
                 Packet::CatchUpRequest(_) => match self.engine.catch_up().await? {
                     Ok(pinned) => self.stream.send(CatchUpResponse { pinned }).await?,
                     Err(error) => self.refuse(error).await?,
+                },
+                Packet::FreezeRequest(request) => {
+                    let report = self
+                        .engine
+                        .freeze(request.id, request.by, request.reason, request.lasts)
+                        .await;
+                    self.report(report).await?
+                }
+                Packet::ExtendRequest(request) => {
+                    let report = self.engine.extend(request.id, request.lasts).await;
+                    self.report(report).await?
+                }
+                Packet::ThawRequest(request) => match self.engine.thaw(request.id).await {
+                    Ok(lifted) => self.stream.send(ThawResponse { lifted }).await?,
+                    Err(error) => self.refuse(format!("{error:#}")).await?,
                 },
                 Packet::HistoryRequest(request) => {
                     let jobs = self.engine.history(request.limit as usize).await?;
@@ -130,11 +148,22 @@ impl<H: Host> Session<H> {
         }
     }
 
+    async fn report(&mut self, report: Result<FreezeReport>) -> Result<()> {
+        match report {
+            Ok(report) => self.stream.send(FreezeResponse { report }).await,
+            Err(error) => self.refuse(format!("{error:#}")).await,
+        }
+    }
+
     async fn reboot(&mut self) -> Result<()> {
-        let activating = self
-            .engine
-            .watch()
-            .borrow()
+        let view = self.engine.watch().borrow().clone();
+        if let Some(freeze) = &view.frozen {
+            return self
+                .refuse(describe::freeze(freeze, Timestamp::now()))
+                .await;
+        }
+
+        let activating = view
             .running
             .as_ref()
             .and_then(|running| running.summary.state.phase())
