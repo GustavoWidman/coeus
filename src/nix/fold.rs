@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use super::{
-    Activity, ActivityId, Counts, Event, Fault, Level, Line, NixError, Report, Start, ansi,
+    Activity, ActivityId, Counts, Event, Fault, Level, Line, NixError, Report, Start, Tone, ansi,
     drv_name,
 };
 use crate::common::model::{Failure, Phase, Progress, Tally};
@@ -62,7 +62,12 @@ impl LogFold {
             Line::Nix(Event::Start(start)) => self.start(start),
             Line::Nix(Event::Stop(id)) => self.stop(*id),
             Line::Nix(Event::Result(report)) => self.report(report),
-            Line::Nix(Event::Msg(msg)) if msg.level == Level::Error => self.record_error(&msg.text),
+            Line::Nix(Event::Msg(msg)) if msg.level == Level::Error => {
+                let kept = self.quote(&msg.text);
+                if kept && msg.tone() == Tone::Error {
+                    self.record_error(&msg.text);
+                }
+            }
             Line::Nix(Event::Msg(_)) => {}
         }
     }
@@ -178,15 +183,16 @@ impl LogFold {
         *tally = new;
     }
 
-    fn record_error(&mut self, text: &str) {
+    /// adds a message to the tail, and says whether it had anything to read
+    fn quote(&mut self, text: &str) -> bool {
         let mut kept = false;
         for line in text.lines() {
             kept |= self.tail.push(None, line);
         }
-        if !kept {
-            return;
-        }
+        kept
+    }
 
+    fn record_error(&mut self, text: &str) {
         let error = NixError::parse(text);
         self.error = Some(error.title());
         if let Fault::Build(fault) = &error.fault

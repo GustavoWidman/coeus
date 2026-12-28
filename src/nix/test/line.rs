@@ -109,6 +109,49 @@ fn reads_messages_and_stops() {
 }
 
 #[test]
+fn a_message_is_an_error_only_if_it_opens_as_one() {
+    let tone = |level, text: &str| {
+        let text = text.into();
+        Msg { level, text }.tone()
+    };
+
+    for (text, expected) in [
+        ("\u{1b}[31;1merror:\u{1b}[0m boom", Tone::Error),
+        (
+            "error:\n       … while evaluating\n\n       error: boom",
+            Tone::Error,
+        ),
+        (
+            "\u{1b}[31;1merror (ignored):\u{1b}[0m error: boom",
+            Tone::Warning,
+        ),
+        (
+            "cannot build on 'ssh-ng://build@builder': \u{1b}[31;1merror:\u{1b}[0m boom",
+            Tone::Warning,
+        ),
+        (
+            "warning: killing stray builder process 9 (cc -Werror: x)...",
+            Tone::Warning,
+        ),
+        ("these 20 derivations will be built:", Tone::Plain),
+        (
+            "  /nix/store/6iib1x9i80jrkj8r9lcf0qyzfihpmidp-error:.drv",
+            Tone::Plain,
+        ),
+        (
+            "deleting '/nix/store/6iib1x9i80jrkj8r9lcf0qyzfihpmidp-etc'",
+            Tone::Plain,
+        ),
+        ("", Tone::Plain),
+    ] {
+        assert_eq!(tone(Level::Error, text), expected, "{text}");
+    }
+
+    assert_eq!(tone(Level::Warn, "evaluation warning: x"), Tone::Warning);
+    assert_eq!(tone(Level::Info, "error: x"), Tone::Plain);
+}
+
+#[test]
 fn only_nix_s_own_activities_and_results_are_standard() {
     let standard = |raw| Line::parse(raw).is_standard();
 
