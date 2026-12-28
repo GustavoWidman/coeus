@@ -74,7 +74,7 @@ impl Log {
             .push(AttachFrame::Nix(format!("{text}\n").into_bytes()));
     }
 
-    /// an error of nix's own
+    /// what nix prints at the level of errors
     pub fn error(&mut self, text: &str) {
         self.message(0, text);
     }

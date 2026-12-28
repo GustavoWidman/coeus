@@ -307,6 +307,29 @@ fn the_kernel_module_that_fails_takes_four_derivations_with_it() {
     assert!(printed.unwrap() < named.unwrap());
 }
 
+/// `nix build --dry-run` lists what the build after it does, at the level of
+/// errors
+#[test]
+fn an_evaluation_ends_with_the_plan_of_the_build() {
+    let world = World::seed(START);
+    let running = world.job(2, 61).unwrap();
+    for log in [job("desktop-nixos", 88).log(), running.log] {
+        let plan = |level| -> Vec<String> {
+            written(log)
+                .iter()
+                .filter_map(|line| match Line::parse(line) {
+                    Line::Nix(Event::Msg(msg)) if msg.level == level => Some(msg.text.into_owned()),
+                    _ => None,
+                })
+                .filter(|text| text.starts_with("  /nix/store/") || text.ends_with(':'))
+                .collect()
+        };
+        let dry = plan(Level::Error);
+        assert!(dry[0].ends_with(" derivations will be built:"), "{dry:?}");
+        assert_eq!(dry, plan(Level::Info));
+    }
+}
+
 #[test]
 fn a_switch_that_fails_goes_back_to_the_generation_before() {
     let greeter = job("desktop-nixos", 83);

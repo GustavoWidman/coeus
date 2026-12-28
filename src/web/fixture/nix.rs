@@ -61,6 +61,45 @@ impl Todo {
     fn bytes(&self) -> u64 {
         self.paths.iter().map(|(_, size)| size).sum()
     }
+
+    /// the plan as `nix build --dry-run` prints it, at the level of errors
+    pub fn dry_run(&self, log: &mut Log) {
+        self.tell(log, Log::error);
+    }
+
+    /// nix lists what it will build and fetch
+    fn tell(&self, log: &mut Log, say: fn(&mut Log, &str)) {
+        match self.builds() {
+            0 => {}
+            1 => say(log, "this derivation will be built:"),
+            builds => say(log, &format!("these {builds} derivations will be built:")),
+        }
+        for built in [&self.packages, &self.files, &self.joining]
+            .into_iter()
+            .flatten()
+        {
+            say(log, &format!("  {}", built.drv));
+        }
+
+        if self.paths.is_empty() {
+            return;
+        }
+        let mib = self.bytes() as f64 / 1_048_576.0;
+        let paths = match self.paths.len() {
+            1 => "this path".to_owned(),
+            paths => format!("these {paths} paths"),
+        };
+        say(
+            log,
+            &format!(
+                "{paths} will be fetched ({mib:.1} MiB download, {:.1} MiB unpacked):",
+                mib * 3.6
+            ),
+        );
+        for (path, _) in &self.paths {
+            say(log, &format!("  {path}"));
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -102,32 +141,7 @@ impl Realise {
     /// nix says what it will build and fetch, and gets to work
     pub fn start(log: &mut Log, todo: Todo, rng: Rng) -> Self {
         let (builds, bytes) = (todo.builds(), todo.bytes());
-        if builds > 0 {
-            log.info(&match builds {
-                1 => "this derivation will be built:".to_owned(),
-                builds => format!("these {builds} derivations will be built:"),
-            });
-            for built in [&todo.packages, &todo.files, &todo.joining]
-                .into_iter()
-                .flatten()
-            {
-                log.info(&format!("  {}", built.drv));
-            }
-        }
-        if !todo.paths.is_empty() {
-            let mib = bytes as f64 / 1_048_576.0;
-            let paths = match todo.paths.len() {
-                1 => "this path".to_owned(),
-                paths => format!("these {paths} paths"),
-            };
-            log.info(&format!(
-                "{paths} will be fetched ({mib:.1} MiB download, {:.1} MiB unpacked):",
-                mib * 3.6
-            ));
-            for (path, _) in &todo.paths {
-                log.info(&format!("  {path}"));
-            }
-        }
+        todo.tell(log, Log::info);
 
         let realise = log.start(0, Kind::Realise, 0, "", json!([]));
         let counting = log.start(realise, Kind::Builds, 0, "", json!([]));
