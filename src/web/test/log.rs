@@ -137,30 +137,30 @@ impl Log {
         self.stop(id);
     }
 
-    /// the plan nix prints before it builds
-    pub fn plans(&mut self, builds: &[&str], downloads: &[&str], size: &str) {
+    /// the plan nix prints, at level 0 in a dry run and at 3 before it builds
+    pub fn plans(&mut self, level: u8, builds: &[&str], downloads: &[&str], size: &str) {
         match builds {
             [] => {}
-            [_] => self.message(3, "this derivation will be built:"),
+            [_] => self.message(level, "this derivation will be built:"),
             more => self.message(
-                3,
+                level,
                 &format!("these {} derivations will be built:", more.len()),
             ),
         }
         for name in builds {
-            self.message(3, &format!("  {}", drv(name)));
+            self.message(level, &format!("  {}", drv(name)));
         }
         if !downloads.is_empty() {
             let count = downloads.len();
             self.message(
-                3,
+                level,
                 &format!(
                     "these {count} paths will be fetched ({size} download, 9.9 GiB unpacked):"
                 ),
             );
         }
         for name in downloads {
-            self.message(3, &format!("  {}", path(name)));
+            self.message(level, &format!("  {}", path(name)));
         }
     }
 
@@ -253,14 +253,14 @@ pub fn broken_build(newer: bool) -> Log {
         "nixos-system-harbor-27.05",
     ];
     let downloads = ["washer-1.0", "bolt-2.1"];
-    log.plans(&builds, &downloads, "402.5 MiB");
+    log.plans(0, &builds, &downloads, "402.5 MiB");
     log.clock = 40;
     log.event(JobEvent::Evaluated {
         drv: drv("nixos-system-harbor-27.05").parse().unwrap(),
         toplevel: path("nixos-system-harbor-27.05").parse().unwrap(),
     });
     log.phase(Phase::Building);
-    log.plans(&builds, &downloads, "402.5 MiB");
+    log.plans(3, &builds, &downloads, "402.5 MiB");
     let sprocket = log.builds("sprocket-1.2");
     let wrench = log.builds("wrench-3.0");
     for path in downloads {
