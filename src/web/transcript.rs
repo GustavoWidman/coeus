@@ -18,7 +18,7 @@ use crate::{
     common::model::{AttachFrame, Failure, JobEvent, Outcome, Phase, Stamped, Timestamp},
     nix::{
         Activity, ActivityId, BuildFault, Counts, Event, Fault, Level, Line, Msg, NixError, Part,
-        ResultKind, Start, drv_name, strip_ansi,
+        ResultKind, Start, Tone, drv_name, strip_ansi,
     },
     ui::{diff, format},
 };
@@ -477,12 +477,12 @@ impl Transcript {
     }
 
     fn message(&mut self, message: &Msg<'_>) {
-        match message.level {
-            Level::Error => {
+        match message.tone() {
+            Tone::Error => {
                 self.plan_ends();
                 self.error(&message.text);
             }
-            Level::Warn => {
+            Tone::Warning => {
                 self.plan_ends();
                 // what nix does to the other builds once one failed
                 let detail = message.text.contains("killing stray builder process");
@@ -490,7 +490,7 @@ impl Transcript {
                     self.put(LineKind::Warning, line, None, detail);
                 }
             }
-            Level::Notice | Level::Info => {
+            Tone::Plain if message.level <= Level::Info => {
                 for line in message.text.lines() {
                     if self.plan.reads(line) {
                         self.put(LineKind::Note, line, None, true);
@@ -499,7 +499,7 @@ impl Transcript {
                     }
                 }
             }
-            _ => {}
+            Tone::Plain => {}
         }
     }
 
@@ -520,6 +520,10 @@ impl Transcript {
         }
         // an event too long for the log, which holds only its start
         if text.starts_with(r#"{"action":""#) {
+            self.put(LineKind::Note, &text, None, true);
+            return;
+        }
+        if !self.activates() && is_chore(&text) {
             self.put(LineKind::Note, &text, None, true);
             return;
         }
@@ -558,20 +562,8 @@ impl Transcript {
             Fault::Other => {
                 let line = self.next;
                 for part in &error.lines {
-                    // nix marks what it was asked to build with a cross, and
-                    // goes on without a machine it cannot reach
-                    let (kind, detail) = match part.part {
-                        _ if part.text.starts_with('❌') => (LineKind::Note, true),
-                        Part::Trace => (LineKind::Error, true),
-                        Part::Headline if part.text.starts_with("cannot build on '") => {
-                            (LineKind::Warning, false)
-                        }
-                        Part::Headline if part.text.starts_with("error (ignored)") => {
-                            (LineKind::Warning, false)
-                        }
-                        _ => (LineKind::Error, false),
-                    };
-                    self.put(kind, &part.text, None, detail);
+                    let detail = part.part == Part::Trace;
+                    self.put(LineKind::Error, &part.text, None, detail);
                 }
                 self.errors.push((line, error));
             }
@@ -885,6 +877,18 @@ fn output_kind(text: &str) -> LineKind {
         true => LineKind::Error,
         false => kind,
     }
+}
+
+/// what nix says beside its work: each path a garbage collection deletes, and
+/// a cross at each thing it was asked for and did not build
+fn is_chore(text: &str) -> bool {
+    let openings = [
+        "deleting '/nix/store/",
+        "removing stale link from ",
+        "note: hard linking is currently saving ",
+        "❌",
+    ];
+    openings.iter().any(|opens| text.starts_with(opens))
 }
 
 /// what git prints while it fetches a flake

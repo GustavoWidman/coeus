@@ -501,6 +501,71 @@ fn an_error_the_job_got_past_is_not_its_cause() {
     assert_eq!(lines[2].kind, LineKind::Warning);
 }
 
+/// nix prints more than errors at the level of errors
+#[test]
+fn a_job_that_went_well_shows_no_errors() {
+    let collected = [
+        format!("deleting '{}'", path("sprocket-1.1")),
+        "removing stale link from \"/nix/var/nix/gcroots/auto/1\" to \"/tmp/result\"".to_owned(),
+        "note: hard linking is currently saving 66.4 MiB".to_owned(),
+    ];
+    let stray = "warning: killing stray builder process 991 (bash -e builder.sh)...";
+    let busy = "\u{1b}[35;1mwarning:\u{1b}[0m SQLite database '/nix/var/nix/db/db.sqlite' is busy";
+
+    let mut log = Log::started();
+    log.phase(Phase::Evaluating);
+    log.message(0, "trace: sprocket is deprecated");
+    log.message(0, busy);
+    log.plans(0, &["sprocket-1.2"], &["washer-1.0", "bolt-2.1"], "3.5 KiB");
+    log.phase(Phase::Building);
+    log.plans(3, &["sprocket-1.2"], &["washer-1.0", "bolt-2.1"], "3.5 KiB");
+    for line in &collected {
+        log.message(0, line);
+    }
+    let sprocket = log.builds("sprocket-1.2");
+    log.wait(2);
+    log.message(0, stray);
+    log.built(sprocket);
+    log.finish(Outcome::Succeeded);
+    let (lines, report) = read(&log.frames);
+
+    assert_eq!(report.cause, None);
+    assert_eq!(
+        shown(&lines),
+        [
+            "note coeus 0.23.0 took the job",
+            "phase evaluating",
+            "note trace: sprocket is deprecated",
+            "warning warning: SQLite database '/nix/var/nix/db/db.sqlite' is busy",
+            "note 1 to build, 2 to download (3.5 KiB)",
+            "phase building",
+            "build sprocket-1.2> started",
+            "build sprocket-1.2> built in 2s",
+            "done succeeded",
+        ]
+    );
+    let detail: Vec<String> = lines.iter().filter(|line| line.detail).map(drawn).collect();
+    for line in &collected {
+        assert!(detail.contains(&format!("-note {line}")), "{detail:#?}");
+    }
+    assert!(detail.contains(&format!("-warning {stray}")), "{detail:#?}");
+}
+
+/// what is deleted while a build runs is not what broke it
+#[test]
+fn a_garbage_collection_does_not_explain_a_failure() {
+    let mut log = Log::started();
+    log.phase(Phase::Building);
+    log.prints("sprocket: no steel left");
+    for name in ["washer-0.9", "bolt-2.0"] {
+        log.message(0, &format!("deleting '{}'", path(name)));
+    }
+    log.fail(Phase::Building, "nix failed");
+    let (_, report) = read(&log.frames);
+    assert_eq!(cause(&report).title, "nix failed");
+    assert_eq!(cause(&report).excerpt, ["sprocket: no steel left"]);
+}
+
 #[test]
 fn a_flake_that_cannot_be_fetched_says_what_git_said() {
     let mut log = Log::started();
@@ -772,8 +837,8 @@ fn nix_s_own_logs_read_without_its_noise() {
         shown(&lines),
         [
             "note 1 to build",
-            "error ssh: connect to host builder port 22: Operation timed out",
-            "error SSH master stdout first line:",
+            "note ssh: connect to host builder port 22: Operation timed out",
+            "note SSH master stdout first line:",
             "warning cannot build on 'ssh-ng://build@builder': error: failed to start SSH master connection to 'builder'",
             "build coeus-fixture-1794443502> started",
             "output coeus-fixture-1794443502> step 1",
