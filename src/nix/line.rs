@@ -6,6 +6,8 @@ use serde::{
 };
 use serde_json::value::RawValue;
 
+use super::strip_ansi;
+
 /// one line of `nix ... --log-format internal-json`, borrowed from the raw text
 #[derive(Clone, Debug, PartialEq)]
 pub enum Line<'a> {
@@ -133,6 +135,41 @@ pub struct Counts {
 pub struct Msg<'a> {
     pub level: Level,
     pub text: Cow<'a, str>,
+}
+
+impl Msg<'_> {
+    /// how warnings open that nix prints at the level of errors: those of its
+    /// daemon, a remote builder it does without, and an error it got past
+    const WARNINGS: [&'static str; 3] = ["warning:", "cannot build on '", "error (ignored)"];
+
+    /// what the message is. the level of errors does not tell: a dry run
+    /// prints its plan at it, and so does nix with all its daemon passes on,
+    /// whatever level that had. an error opens with `error:`
+    pub fn tone(&self) -> Tone {
+        match self.level {
+            Level::Error => {}
+            Level::Warn => return Tone::Warning,
+            _ => return Tone::Plain,
+        }
+
+        let text = strip_ansi(&self.text);
+        let text = text.trim_start();
+        if text.starts_with("error:") {
+            Tone::Error
+        } else if Self::WARNINGS.iter().any(|opens| text.starts_with(opens)) {
+            Tone::Warning
+        } else {
+            Tone::Plain
+        }
+    }
+}
+
+/// what a message is to whoever reads it
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Error,
+    Warning,
+    Plain,
 }
 
 /// the untouched `fields` array of an event, decoded only when asked

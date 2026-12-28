@@ -188,3 +188,28 @@ fn snapshots_only_when_progress_changed() {
     fold.feed(builds);
     assert_eq!(fold.snapshot(), None);
 }
+
+/// a nix that is killed says no error, and what it printed at the level of
+/// errors before does not pass for one
+#[test]
+fn only_an_error_is_what_went_wrong() {
+    let fold = |texts: &[&str]| {
+        let mut fold = LogFold::new();
+        for text in texts {
+            let event = serde_json::json!({ "action": "msg", "level": 0, "msg": text });
+            fold.feed(&format!("@nix {event}"));
+        }
+        fold.failure(Phase::Evaluating)
+    };
+    let plan = [
+        "this derivation will be built:",
+        "  /nix/store/00000000000000000000000000000001-sprocket-1.2.drv",
+    ];
+
+    let killed = fold(&plan);
+    assert_eq!(killed.message, "nix failed");
+    assert_eq!(killed.tail, plan);
+
+    let failed = fold(&["error: no steel", plan[0], plan[1]]);
+    assert_eq!(failed.message, "no steel");
+}
