@@ -11,10 +11,10 @@ use std::{
 use sha2::{Digest, Sha256};
 
 use super::{
-    build::{self, Flaw},
+    build::{self, Broken, Flaw},
     flake::{Flake, System, commit, moment},
     log::Log,
-    nix::Realise,
+    nix::{Realise, Todo},
     packages::Amount,
     rng::Rng,
     runner,
@@ -483,6 +483,11 @@ impl Ran {
         let (Some(toplevel), Some(drv)) = (&self.summary.toplevel, &self.drv) else {
             return log;
         };
+        let work = (!rollback && self.ending != Ending::UpToDate)
+            .then(|| self.todo(&mut rng, toplevel, drv, plan.building));
+        if let Some((todo, _)) = &work {
+            todo.dry_run(&mut log);
+        }
         log.event(
             now,
             JobEvent::Evaluated {
@@ -498,9 +503,9 @@ impl Ran {
             return log;
         }
 
-        if !rollback {
+        if let Some(work) = work {
             log.event(now, JobEvent::Phase(Phase::Building));
-            let built = self.build(&mut log, &mut rng, now, plan.building);
+            let built = self.build(&mut log, toplevel, work, now, plan.building);
             now = pass(plan.building);
             if !built {
                 return log;
@@ -599,13 +604,14 @@ impl Ran {
         plan
     }
 
-    /// nix builds the system, for `seconds` from `at`, and says whether it
-    /// was built
-    fn build(&self, log: &mut Log, rng: &mut Rng, at: i64, seconds: f64) -> bool {
-        const STEPS: u32 = 240;
-        let (Some(toplevel), Some(drv)) = (&self.summary.toplevel, &self.drv) else {
-            return false;
-        };
+    /// what the system took, built in `seconds`, and what stopped it
+    fn todo(
+        &self,
+        rng: &mut Rng,
+        toplevel: &StorePath,
+        drv: &StorePath,
+        seconds: f64,
+    ) -> (Todo, Option<Broken>) {
         let machine = &MACHINES[self.host];
         let amount = self.amount(rng, seconds);
         let mut packages = build::packages(&self.diff);
@@ -619,8 +625,20 @@ impl Ran {
             _ => None,
         };
         let system = runner::joined(toplevel, drv);
-        let (todo, broken) = build::todo(rng, amount, &packages, system, machine, flaw);
+        build::todo(rng, amount, &packages, system, machine, flaw)
+    }
 
+    /// nix does its `work`, for `seconds` from `at`, and says whether the
+    /// system was built
+    fn build(
+        &self,
+        log: &mut Log,
+        toplevel: &StorePath,
+        (todo, broken): (Todo, Option<Broken>),
+        at: i64,
+        seconds: f64,
+    ) -> bool {
+        const STEPS: u32 = 240;
         let (builds, paths) = (todo.builds() as f64, todo.paths.len() as f64);
         // where the work stood when it ended
         let reached = match self.ending {

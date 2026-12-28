@@ -3,7 +3,7 @@ import { expect, test } from './fleet.ts';
 
 const RUNNING = '/machines/lab/jobs/61';
 const FAILED = '/machines/desktop-nixos/jobs/88';
-/** 19,487 lines */
+/** 19,548 lines */
 const LONG = '/machines/lab/jobs/45';
 
 const lines = (page: Page) => page.locator('.log .line');

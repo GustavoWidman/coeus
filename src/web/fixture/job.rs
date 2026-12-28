@@ -7,7 +7,7 @@ use super::{
     flake::System,
     log::Log,
     machine::Machine,
-    nix::Realise,
+    nix::{Realise, Todo},
     past::PAST,
     rng::Rng,
     runner,
@@ -349,35 +349,41 @@ impl Job {
 
     /// the job takes the machine to `system`, unless it is there already
     fn evaluated(&mut self, at: i64, system: System, machine: &Machine) -> Option<Outcome> {
-        let evaluated = JobEvent::Evaluated {
-            drv: system.drv.clone(),
-            toplevel: system.toplevel.clone(),
-        };
-        self.event(at, evaluated);
         self.diff = machine.runs.diff(&system);
         let runs = &machine.runs.toplevel;
         let profile = &machine.profile().toplevel;
         let action = self.summary().action;
-        if is_up_to_date(action, &system.toplevel, Some(runs), Some(profile)) {
-            let note = "the machine already runs this system";
-            self.event(at, JobEvent::Note(note.into()));
-            return Some(Outcome::UpToDate);
-        }
+        let up_to_date = is_up_to_date(action, &system.toplevel, Some(runs), Some(profile));
 
         let seconds = self.plan.of(Phase::Building);
-        if seconds > 0.0 && system.toplevel != *runs {
+        if !up_to_date && seconds > 0.0 && system.toplevel != *runs {
             let mut rng = Rng::of(&format!("{} {}", system.toplevel, self.id()));
             let darwin = machine.info.platform == Platform::Darwin;
             self.work = Work::within(seconds, &mut rng, &self.diff, darwin);
             self.pace = Rng::new(self.work.pace);
         }
+        if !up_to_date && self.summary().source.builds() {
+            let (todo, ..) = self.todo(&system);
+            todo.dry_run(&mut self.log);
+        }
+
+        let evaluated = JobEvent::Evaluated {
+            drv: system.drv.clone(),
+            toplevel: system.toplevel.clone(),
+        };
+        self.event(at, evaluated);
+        if up_to_date {
+            let note = "the machine already runs this system";
+            self.event(at, JobEvent::Note(note.into()));
+            return Some(Outcome::UpToDate);
+        }
         self.system = Some(system);
         None
     }
 
-    /// nix says how much there is to build and download
-    fn start_work(&mut self, at: i64) {
-        let system = self.system.as_ref().expect("evaluation comes first");
+    /// what `system` takes, the same each time it is asked, what stops it,
+    /// and the generator that goes on from there
+    fn todo(&self, system: &System) -> (Todo, Option<Broken>, Rng) {
         let mut rng = Rng::of(system.toplevel.as_str());
         let mut packages = build::packages(&self.diff);
         let machine = &MACHINES[self.host];
@@ -393,6 +399,13 @@ impl Job {
         let joined = runner::joined(&system.toplevel, &system.drv);
         let flaw = PAST.flake.flaw(&self.view.summary.source, system);
         let (todo, broken) = build::todo(&mut rng, amount, &packages, joined, machine, flaw);
+        (todo, broken, rng)
+    }
+
+    /// nix says how much there is to build and download, and starts
+    fn start_work(&mut self, at: i64) {
+        let system = self.system.as_ref().expect("evaluation comes first");
+        let (todo, broken, rng) = self.todo(system);
         self.broken = broken;
         self.nix = Some(Realise::start(&mut self.log, todo, rng));
         self.report(at);
