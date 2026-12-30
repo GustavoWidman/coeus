@@ -357,3 +357,78 @@ fn the_config_points_the_tunnel_at_the_origin_socket() {
         })
     );
 }
+
+/// what the log gets of `lines`
+async fn relayed(lines: &str) -> String {
+    let mut log = Vec::new();
+    connector::relay(lines.as_bytes(), &mut log).await;
+    String::from_utf8(log).unwrap()
+}
+
+#[tokio::test]
+async fn a_browser_that_goes_away_leaves_nothing_in_the_log() {
+    let log = relayed(
+        r#"2026-01-01T00:00:00Z INF Registered tunnel connection connIndex=1 event=0
+2026-01-01T00:00:01Z ERR  error="stream 169 canceled by remote with error code 0" connIndex=1 event=1 ingressRule=0
+2026-01-01T00:00:01Z ERR Request failed error="stream 169 canceled by remote with error code 0" connIndex=1 dest=https://coeus.example.com/api/stream event=0 type=http
+2026-01-01T00:00:02Z ERR  error="Incoming request ended abruptly: context canceled" connIndex=3 event=1 ingressRule=0
+2026-01-01T00:00:02Z ERR Request failed error="Incoming request ended abruptly: context canceled" connIndex=3 dest=https://coeus.example.com/api/logs?q=a type=http
+2026-01-01T00:00:03Z ERR Request failed error="Error writing response header: stream 5 canceled by remote with error code 0" connIndex=1 type=http
+"#,
+    )
+    .await;
+    assert_eq!(
+        log,
+        "2026-01-01T00:00:00Z INF Registered tunnel connection connIndex=1 event=0\n"
+    );
+}
+
+#[tokio::test]
+async fn what_goes_wrong_in_the_tunnel_stays_in_the_log() {
+    let lines = r#"2026-01-01T00:00:00Z ERR Request failed error="Unable to reach the origin service: dial unix /run/coeus-web/origin.sock: connect: no such file or directory" connIndex=1 type=http
+2026-01-01T00:00:01Z ERR Request failed error="stream 7 canceled by remote with error code 268" connIndex=1 type=http
+2026-01-01T00:00:02Z ERR Failed to dial a quic connection error="failed to dial to edge with quic: timeout: no recent network activity" connIndex=0
+2026-01-01T00:00:03Z ERR Serve tunnel error error="datagram manager error: timeout: no recent network activity" connIndex=2
+2026-01-01T00:00:03Z INF Retrying connection in up to 2s connIndex=2
+2026-01-01T00:00:03Z ERR Connection terminated error="datagram manager error: timeout: no recent network activity" connIndex=2
+2026-01-01T00:00:04Z ERR Connection terminated connIndex=3
+a last line without an end"#;
+    assert_eq!(relayed(lines).await, lines);
+}
+
+#[tokio::test]
+async fn a_cloudflared_told_to_leave_does_not_log_its_connections_ending() {
+    let log = relayed(
+        r#"2026-01-01T00:00:00Z ERR Connection terminated connIndex=0
+2026-01-01T00:00:01Z INF Initiating graceful shutdown due to signal terminated ...
+2026-01-01T00:00:01Z ERR Serve tunnel error error="control stream error: Error shutting down control stream: rpc: connection closed" connIndex=2
+2026-01-01T00:00:01Z INF Retrying connection in up to 2s connIndex=1 event=0
+2026-01-01T00:00:01Z ERR Connection terminated connIndex=1
+2026-01-01T00:00:01Z ERR no more connections active and exiting
+2026-01-01T00:00:02Z ERR Request failed error="Unable to reach the origin service" connIndex=1
+2026-01-01T00:00:02Z INF Tunnel server stopped
+"#,
+    )
+    .await;
+    assert_eq!(
+        log,
+        r#"2026-01-01T00:00:00Z ERR Connection terminated connIndex=0
+2026-01-01T00:00:01Z INF Initiating graceful shutdown due to signal terminated ...
+2026-01-01T00:00:02Z ERR Request failed error="Unable to reach the origin service" connIndex=1
+2026-01-01T00:00:02Z INF Tunnel server stopped
+"#
+    );
+}
+
+/// a pipe holds 64 KiB, and a program that fills one stops until it is read
+#[tokio::test]
+async fn cloudflared_may_log_more_than_a_pipe_holds() {
+    let stub = Stub::new(
+        r#"yes '2026-01-01T00:00:00Z ERR  error="stream 1 canceled by remote with error code 0"' | head -n 4000 >&2
+echo "wrote $?" >> "$LOG""#,
+    );
+    let running = supervise(stub.program(), Path::new("config.json"));
+
+    running.ready.send_replace(true);
+    assert_eq!(stub.until(2).await[1], "wrote 0");
+}

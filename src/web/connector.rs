@@ -6,6 +6,7 @@
 //! the job's process group.
 
 use std::{
+    io::Write,
     path::{Path, PathBuf},
     process::{ExitStatus, Stdio},
     time::Duration,
@@ -15,9 +16,11 @@ use eyre::{Result, WrapErr, eyre};
 use log::{error, info, warn};
 use rustix::process::{Pid, Signal, kill_process};
 use tokio::{
+    io::{AsyncBufReadExt, AsyncRead, BufReader},
     process::{Child, Command as Process},
     sync::watch,
-    time::{Instant, sleep_until},
+    task::JoinHandle,
+    time::{Instant, sleep_until, timeout},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -156,6 +159,68 @@ impl Connector {
     }
 }
 
+/// a cloudflared that was started, and the task that passes on what it logs
+struct Cloudflared {
+    process: Child,
+    relay: JoinHandle<()>,
+}
+
+/// how long the last lines of a cloudflared that is gone may take to arrive
+const LAST_WORDS: Duration = Duration::from_secs(1);
+
+/// tells what cloudflared logs from what it only calls an error: a request
+/// whose browser went away, and its own connections ending as it leaves
+#[derive(Debug, Default)]
+struct Sieve {
+    leaving: bool,
+}
+
+impl Sieve {
+    fn passes(&mut self, line: &str) -> bool {
+        self.leaving |= line.contains("Initiating graceful shutdown");
+
+        // the app keeps streams open for as long as it is, so each one ends
+        // like this, when a tab closes or a filter changes
+        let error = line
+            .split_once(" error=\"")
+            .and_then(|(_, rest)| rest.split('"').next())
+            .unwrap_or_default();
+        let hung_up = error.ends_with(" canceled by remote with error code 0")
+            || error == "Incoming request ended abruptly: context canceled";
+
+        let farewell = self.leaving
+            && [
+                "Retrying connection",
+                "Serve tunnel error",
+                "Connection terminated",
+                "no more connections active and exiting",
+            ]
+            .iter()
+            .any(|message| line.contains(message));
+
+        !hung_up && !farewell
+    }
+}
+
+/// passes on to `log` the lines of `output` worth reading, until it ends.
+/// a line `log` does not take is lost and the reading goes on, because
+/// cloudflared dies of writing to a pipe that nobody reads
+pub async fn relay(output: impl AsyncRead + Unpin, mut log: impl Write) {
+    let mut output = BufReader::new(output);
+    let mut sieve = Sieve::default();
+    let mut line = Vec::new();
+    while output
+        .read_until(b'\n', &mut line)
+        .await
+        .is_ok_and(|read| read > 0)
+    {
+        if sieve.passes(&String::from_utf8_lossy(&line)) {
+            let _ = log.write_all(&line);
+        }
+        line.clear();
+    }
+}
+
 /// writes cloudflared's configuration beside the origin socket: the tunnel,
 /// its credentials, and every request to the socket. a `--url unix:` would
 /// make cloudflared carry raw TCP over websockets, and `--unix-socket`
@@ -186,7 +251,7 @@ pub async fn run(
     stop: CancellationToken,
 ) {
     let mut state = Connector::Stopped;
-    let mut child: Option<Child> = None;
+    let mut child: Option<Cloudflared> = None;
     let mut stopping = false;
 
     if *ready.borrow_and_update() {
@@ -223,7 +288,7 @@ pub async fn run(
 fn act(
     state: Connector,
     event: Event,
-    child: &mut Option<Child>,
+    child: &mut Option<Cloudflared>,
     program: &Path,
     config: &Path,
     timing: &Timing,
@@ -240,7 +305,7 @@ fn act(
             Ok(spawned) => {
                 info!(
                     "connecting to the tunnel: cloudflared runs as pid {}",
-                    spawned.id().unwrap_or_default()
+                    spawned.process.id().unwrap_or_default()
                 );
                 *child = Some(spawned);
             }
@@ -253,7 +318,7 @@ fn act(
             info!("leaving the tunnel: cloudflared finishes its requests and exits");
             let pid = child
                 .as_ref()
-                .and_then(Child::id)
+                .and_then(|child| child.process.id())
                 .and_then(|id| Pid::from_raw(i32::try_from(id).ok()?));
             if let Some(pid) = pid {
                 let _ = kill_process(pid, Signal::TERM);
@@ -262,7 +327,7 @@ fn act(
         Some(Command::Kill) => {
             warn!("cloudflared outlived its grace period; killing it");
             if let Some(child) = child {
-                let _ = child.start_kill();
+                let _ = child.process.start_kill();
             }
         }
         None => {}
@@ -270,8 +335,8 @@ fn act(
     state
 }
 
-fn spawn(program: &Path, config: &Path, timing: &Timing) -> std::io::Result<Child> {
-    Process::new(program)
+fn spawn(program: &Path, config: &Path, timing: &Timing) -> std::io::Result<Cloudflared> {
+    let mut process = Process::new(program)
         .arg("tunnel")
         .arg("--config")
         .arg(config)
@@ -279,14 +344,22 @@ fn spawn(program: &Path, config: &Path, timing: &Timing) -> std::io::Result<Chil
         .arg(format!("{}ms", timing.grace.as_millis()))
         .arg("run")
         .stdin(Stdio::null())
+        .stderr(Stdio::piped())
         .kill_on_drop(true)
-        .spawn()
+        .spawn()?;
+    let output = process.stderr.take().expect("stderr is piped");
+    let relay = tokio::spawn(relay(output, std::io::stderr()));
+    Ok(Cloudflared { process, relay })
 }
 
-/// waits for `child` to exit, forever if there is none
-async fn exit(child: &mut Option<Child>) -> std::io::Result<ExitStatus> {
+/// waits for `child` to exit and for its last lines, forever if there is none
+async fn exit(child: &mut Option<Cloudflared>) -> std::io::Result<ExitStatus> {
     match child {
-        Some(child) => child.wait().await,
+        Some(Cloudflared { process, relay }) => {
+            let status = process.wait().await;
+            let _ = timeout(LAST_WORDS, relay).await;
+            status
+        }
         None => std::future::pending().await,
     }
 }
