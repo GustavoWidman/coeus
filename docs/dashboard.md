@@ -51,6 +51,11 @@ host is ready comes back after 1, 2, 5, then 10 seconds, and one that has to go
 gets SIGTERM and, 15 seconds later, SIGKILL. it stays in coeus web's process
 group, so it goes down with coeus web however that dies.
 
+what cloudflared logs goes to coeus web's own log, minus what it calls an error
+and isn't: a request whose browser went away, which is how every live stream ends,
+and its connections closing once it's told to leave. a connection lost for any
+other reason stays in.
+
 **on nixos** it is `coeus-web.service`, running as the `coeus-web` user in a tight
 sandbox. the read key, the session key and the tunnel's credentials reach it as
 systemd credentials, so they can stay root's. a secret that isn't there yet never
